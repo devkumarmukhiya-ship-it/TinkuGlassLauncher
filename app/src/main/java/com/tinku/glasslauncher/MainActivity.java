@@ -2354,6 +2354,7 @@ public class MainActivity extends Activity {
     }
 
     private void loadApps() {
+        AppAdapter.clearLabelCache();
         Intent intent = new Intent(Intent.ACTION_MAIN, null);
         intent.addCategory(Intent.CATEGORY_LAUNCHER);
         allApps = pm.queryIntentActivities(intent, 0);
@@ -3623,13 +3624,24 @@ public class MainActivity extends Activity {
     private void filterSearch(String q) {
         String query = q.trim().toLowerCase();
         searchApps.clear();
+        // Ranking: naam suru bhayeko > shabda ko suru bhayeko > bichma bhayeko
+        List<ResolveInfo> starts = new ArrayList<ResolveInfo>();
+        List<ResolveInfo> words = new ArrayList<ResolveInfo>();
+        List<ResolveInfo> inside = new ArrayList<ResolveInfo>();
         for (int i = 0; i < installedApps.size(); i++) {
             ResolveInfo info = installedApps.get(i);
             String label = labelOf(info).toLowerCase();
-            if (query.length() == 0 || label.contains(query)) {
-                searchApps.add(info);
+            if (query.length() == 0 || label.startsWith(query)) {
+                starts.add(info);
+            } else if (label.contains(" " + query)) {
+                words.add(info);
+            } else if (label.contains(query)) {
+                inside.add(info);
             }
         }
+        searchApps.addAll(starts);
+        searchApps.addAll(words);
+        searchApps.addAll(inside);
         searchAdapter.notifyDataSetChanged();
     }
 

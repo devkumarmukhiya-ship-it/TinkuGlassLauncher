@@ -45,7 +45,25 @@ public class AppAdapter extends BaseAdapter {
         if (custom != null && custom.trim().length() > 0) {
             return custom;
         }
-        return info.loadLabel(ctx.getPackageManager()).toString();
+        String key = info.activityInfo.packageName + "/" + info.activityInfo.name;
+        synchronized (LABEL_CACHE) {
+            String cached = LABEL_CACHE.get(key);
+            if (cached != null) return cached;
+        }
+        String label = info.loadLabel(ctx.getPackageManager()).toString();
+        synchronized (LABEL_CACHE) {
+            LABEL_CACHE.put(key, label);
+        }
+        return label;
+    }
+
+    /** App ko system label ek patak matra load hunchha; app list reload huda yo khali garne. */
+    private static final HashMap<String, String> LABEL_CACHE = new HashMap<String, String>();
+
+    public static void clearLabelCache() {
+        synchronized (LABEL_CACHE) {
+            LABEL_CACHE.clear();
+        }
     }
 
     private static final HashMap<String, Boolean> GLYPH_CACHE = new HashMap<String, Boolean>();
