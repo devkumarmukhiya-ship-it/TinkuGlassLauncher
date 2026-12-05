@@ -69,6 +69,7 @@ public class MainActivity extends Activity {
     private static final int ROW_DP = 21;
 
     private FrameLayout rootFrame;
+    private MusicStrip musicStrip;
     private ListView listViewLetter;
     private ListView listViewSearch;
     private LinearLayout alphabetBar;
@@ -108,6 +109,7 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences("tinku", MODE_PRIVATE);
         pm = getPackageManager();
         rootFrame = findViewById(R.id.rootFrame);
+        musicStrip = new MusicStrip(this, rootFrame);
         listViewLetter = findViewById(R.id.listViewLetter);
         listViewSearch = findViewById(R.id.listViewSearch);
         alphabetBar = findViewById(R.id.alphabetBar);
@@ -160,6 +162,33 @@ public class MainActivity extends Activity {
                 if (app == null) return false;
                 showMenu(app);
                 return true;
+            }
+        });
+        final GestureDetector swipeRight = new GestureDetector(this,
+            new GestureDetector.SimpleOnGestureListener() {
+                @Override
+                public boolean onFling(MotionEvent e1, MotionEvent e2, float vx, float vy) {
+                    if (e1 == null || e2 == null) return false;
+                    float dx = e2.getX() - e1.getX();
+                    float dy = e2.getY() - e1.getY();
+                    if (dx > dp(70) && Math.abs(dx) > 2 * Math.abs(dy) && vx > 600) {
+                        int pos = listViewLetter.pointToPosition((int) e1.getX(), (int) e1.getY());
+                        if (pos >= 0 && pos < drawerRows.size()) {
+                            ResolveInfo app = drawerRows.get(pos).app;
+                            if (app != null) {
+                                AppPopup.show(MainActivity.this, app, labelOf(app));
+                                return true;
+                            }
+                        }
+                    }
+                    return false;
+                }
+            });
+        listViewLetter.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, MotionEvent ev) {
+                swipeRight.onTouchEvent(ev);
+                return false;
             }
         });
         letterOverlay.setOnClickListener(new View.OnClickListener() {
@@ -280,6 +309,7 @@ public class MainActivity extends Activity {
         checkLockDue();
         super.onResume();
         tinkuResumed = true;
+        if (musicStrip != null) musicStrip.start();
         tinkuApplyListen();
         refreshWeather(false);
         refreshInfo();
@@ -3336,10 +3366,11 @@ public class MainActivity extends Activity {
         final boolean isFav = getFavorites().contains(pkg);
         final boolean sysApp = isSystemApp(info);
         final boolean updatedSys = isUpdatedSystemApp(info);
-        List<AppMenu.Row> main = new ArrayList<AppMenu.Row>();
+        List<AppMenu.Row> top = new ArrayList<AppMenu.Row>();
+        List<AppMenu.Row> bottom = new ArrayList<AppMenu.Row>();
         List<AppMenu.Row> more = new ArrayList<AppMenu.Row>();
 
-        main.add(new AppMenu.Row(isFav ? "Remove from Favorites" : "Add to Favorites", null,
+        top.add(new AppMenu.Row(isFav ? "Remove from Favorites" : "Add to Favorites", null,
             isFav ? android.R.drawable.btn_star_big_on : android.R.drawable.btn_star_big_off,
             () -> {
                 Set<String> favs = getFavorites();
@@ -3354,7 +3385,7 @@ public class MainActivity extends Activity {
                 refreshDrawerKeepScroll();
             }));
 
-        main.add(new AppMenu.Row("Hide From App List",
+        bottom.add(new AppMenu.Row("Hide From App List",
             (sysApp && !updatedSys) ? "This is a system app and can't be uninstalled." : null,
             android.R.drawable.ic_menu_view,
             () -> {
@@ -3368,10 +3399,10 @@ public class MainActivity extends Activity {
 
         if (updatedSys) {
             // Phone ko original app ma naya update halieko chha: update matra hataune
-            main.add(new AppMenu.Row("Uninstall latest update", "App phone ma nai rahancha",
+            bottom.add(new AppMenu.Row("Uninstall latest update", "App phone ma nai rahancha",
                 android.R.drawable.ic_menu_revert, () -> askRemoveUpdate(info)));
         } else if (!sysApp) {
-            main.add(new AppMenu.Row("Uninstall app", null, android.R.drawable.ic_menu_delete, () -> {
+            bottom.add(new AppMenu.Row("Uninstall app", null, android.R.drawable.ic_menu_delete, () -> {
                 Intent i = new Intent(Intent.ACTION_DELETE);
                 i.setData(Uri.parse("package:" + pkg));
                 startActivity(i);
@@ -3394,17 +3425,31 @@ public class MainActivity extends Activity {
                 }));
             }
         }
-        more.add(new AppMenu.Row("App info", null, android.R.drawable.ic_menu_info_details,
-            () -> openAppInfo(pkg)));
 
-        AppMenu.show(this, info, info.loadIcon(pm), labelOf(info), main, more,
-            () -> showRename(info),
-            () -> openAppInfo(pkg),
-            () -> showSettings(),
-            () -> {
-                refreshAll();
-                refreshDrawerKeepScroll();
-            });
+        new AppMenu(this, info, labelOf(info), info.loadIcon(pm), top, bottom, more,
+            new AppMenu.Host() {
+                @Override
+                public void rename() {
+                    showRename(info);
+                }
+
+                @Override
+                public void appInfo() {
+                    openAppInfo(pkg);
+                }
+
+                @Override
+                public void settings() {
+                    showSettings();
+                }
+
+                @Override
+                public void changed() {
+                    refreshAll();
+                    refreshDrawerKeepScroll();
+                    if (musicStrip != null) musicStrip.refresh();
+                }
+            }).show();
     }
 
     private void openAppInfo(String pkg) {
@@ -3511,12 +3556,32 @@ public class MainActivity extends Activity {
             sectionPos.put(key, drawerRows.size());
             drawerRows.add(DrawerAdapter.Row.header(key));
             List<ResolveInfo> list = STAR.equals(key) ? favApps : groups.get(key);
-            if (list == null) continue;
-            for (int j = 0; j < list.size(); j++) {
-                drawerRows.add(DrawerAdapter.Row.app(list.get(j)));
+            if (list != null) {
+                for (int j = 0; j < list.size(); j++) {
+                    drawerRows.add(DrawerAdapter.Row.app(list.get(j)));
+                }
             }
+            if (STAR.equals(key)) addFolderRows();
         }
         drawerAdapter.notifyDataSetChanged();
+    }
+
+    /** Har folder: naam (header) ra bhitra ko app haru. Favourites ko tala dekhinchha. */
+    private void addFolderRows() {
+        for (String name : Folders.names(this)) {
+            List<ResolveInfo> in = new ArrayList<ResolveInfo>();
+            for (String pkgName : Folders.apps(this, name)) {
+                for (int i = 0; i < installedApps.size(); i++) {
+                    if (installedApps.get(i).activityInfo.packageName.equals(pkgName)) {
+                        in.add(installedApps.get(i));
+                        break;
+                    }
+                }
+            }
+            if (in.isEmpty()) continue;
+            drawerRows.add(DrawerAdapter.Row.header(name));
+            for (ResolveInfo r : in) drawerRows.add(DrawerAdapter.Row.app(r));
+        }
     }
 
     private void refreshDrawerKeepScroll() {
@@ -3612,6 +3677,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if (musicStrip != null) musicStrip.stop();
         lockHandler.removeCallbacks(idleLockRun);
         super.onPause();
         stopMediaTick();

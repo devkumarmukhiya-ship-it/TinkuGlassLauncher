@@ -188,6 +188,9 @@ public class AppAdapter extends BaseAdapter {
 
     public static Drawable iconOf(Context ctx, ResolveInfo info, int tint) {
         String style = iconStyle(ctx, info.activityInfo.packageName);
+        if (IconStyles.isBitmapStyle(style)) {
+            return IconStyles.make(ctx, info, style, tint);
+        }
         if (style.length() > 0) {
             boolean theme = "theme".equals(iconColorMode(ctx, info.activityInfo.packageName));
             return new DotIconDrawable("diamond".equals(style), theme ? tint : appColorOf(ctx, info));

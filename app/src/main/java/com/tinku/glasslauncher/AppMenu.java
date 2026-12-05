@@ -1,35 +1,39 @@
 package com.tinku.glasslauncher;
 
 import android.app.Activity;
-import android.app.Dialog;
+import android.content.Context;
 import android.content.pm.ResolveInfo;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.PorterDuff;
+import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 import java.util.List;
 
 /**
- * App ma long-press garda aaune dark bottom-sheet menu:
- * header (icon + naam + pencil + info), main options, "More", Settings.
- * Pencil -> Rename / Change Icon -> Original / Dots -> Shape + Colour.
+ * App ma long-press garda aaune dark menu.
+ *  Main:   header (icon naam pencil, info) | Favorites | Folder | Hide ... | More | Tinku Settings
+ *  More:   Edit Pop-Up | Screen Time | Set as Music App | (aru)
+ *  Pencil: Rename | Change Icon (-> Original, Material, Sticker, Dots ...)
+ * Sabai sub-sheet ma: tala tanda / Back / mathi ko thau thichda pachhadi (main menu) ma pharkancha.
  */
 final class AppMenu {
-    private static final int BG = 0xFF121212;
-    private static final int CARD = 0xFF2C2C2C;
-    private static final int TXT = 0xFFEDEDED;
-    private static final int SUB = 0xFFB5B5B5;
+    static final int CARD = 0xFF2C2C2C;
+    static final int TXT = 0xFFEDEDED;
+    static final int SUB = 0xFFB5B5B5;
     private static final int CIRCLE = 0xFFBDBDBD;
     private static final int CIRCLE_ICON = 0xFF2A2A2A;
 
@@ -48,50 +52,64 @@ final class AppMenu {
         }
     }
 
-    private AppMenu() {}
+    /** MainActivity le dine kam. */
+    interface Host {
+        void rename();
+        void appInfo();
+        void settings();
+        /** Icon / folder / favourite jastai kura badliyo: screen refresh garnus. */
+        void changed();
+    }
 
-    private static int dp(Activity a, int v) {
+    private final Activity a;
+    private final ResolveInfo info;
+    private final String pkg;
+    private final String appName;
+    private final Drawable headerIcon;
+    private final List<Row> mainTop;
+    private final List<Row> mainBottom;
+    private final List<Row> extraMore;
+    private final Host host;
+    private SheetDialog current;
+
+    AppMenu(Activity a, ResolveInfo info, String appName, Drawable headerIcon,
+            List<Row> mainTop, List<Row> mainBottom, List<Row> extraMore, Host host) {
+        this.a = a;
+        this.info = info;
+        this.pkg = info.activityInfo.packageName;
+        this.appName = appName;
+        this.headerIcon = headerIcon;
+        this.mainTop = mainTop;
+        this.mainBottom = mainBottom;
+        this.extraMore = extraMore;
+        this.host = host;
+    }
+
+    void show() {
+        showMain();
+    }
+
+    // ===================== helpers (AppPopup / ScreenTime le pani use garchhan) =====================
+
+    static int dp(Context a, int v) {
         return (int) (v * a.getResources().getDisplayMetrics().density);
     }
 
-    private static GradientDrawable round(int color, float r) {
+    static GradientDrawable round(int color, float r) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
         g.setCornerRadius(r);
         return g;
     }
 
-    private static Dialog newSheet(Activity a, View content) {
-        Dialog d = new Dialog(a);
-        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        ScrollView sv = new ScrollView(a);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(BG);
-        float r = dp(a, 28);
-        bg.setCornerRadii(new float[] { r, r, r, r, 0, 0, 0, 0 });
-        sv.setBackground(bg);
-        sv.addView(content);
-        d.setContentView(sv);
-        Window w = d.getWindow();
-        w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        w.setGravity(Gravity.BOTTOM);
-        return d;
-    }
-
-    private static void open(Activity a, Dialog d) {
-        d.show();
-        FontKit.apply(a, d.getWindow().getDecorView(), FontKit.ALL);
-    }
-
-    private static LinearLayout box(Activity a) {
+    static LinearLayout box(Activity a) {
         LinearLayout b = new LinearLayout(a);
         b.setOrientation(LinearLayout.VERTICAL);
         b.setPadding(dp(a, 24), dp(a, 28), dp(a, 24), dp(a, 34));
         return b;
     }
 
-    private static TextView text(Activity a, CharSequence s, int sp, int color) {
+    static TextView text(Activity a, CharSequence s, int sp, int color) {
         TextView t = new TextView(a);
         t.setText(s);
         t.setTextSize(sp);
@@ -99,34 +117,41 @@ final class AppMenu {
         return t;
     }
 
-    private static TextView heading(Activity a, CharSequence s) {
+    static TextView heading(Activity a, CharSequence s) {
         TextView t = text(a, s, 28, TXT);
         t.setPadding(dp(a, 2), 0, 0, dp(a, 18));
         return t;
     }
 
-    private static TextView label(Activity a, CharSequence s) {
+    static TextView label(Activity a, CharSequence s) {
         TextView t = text(a, s, 17, SUB);
         t.setPadding(dp(a, 6), dp(a, 18), 0, dp(a, 8));
         return t;
     }
 
-    private static View circleIcon(Activity a, int res) {
+    static View circleIcon(Activity a, Drawable d, boolean tint, int tintColor) {
         FrameLayout f = new FrameLayout(a);
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.OVAL);
         g.setColor(CIRCLE);
         f.setBackground(g);
         ImageView iv = new ImageView(a);
-        iv.setImageResource(res);
-        iv.setColorFilter(CIRCLE_ICON, PorterDuff.Mode.SRC_IN);
+        iv.setImageDrawable(d);
+        if (tint) iv.setColorFilter(tintColor, PorterDuff.Mode.SRC_IN);
         f.addView(iv, new FrameLayout.LayoutParams(dp(a, 24), dp(a, 24), Gravity.CENTER));
         return f;
     }
 
-    /** Dark card: [lead] title/sub [trailing]. */
-    private static LinearLayout card(Activity a, View lead, CharSequence title, CharSequence sub,
-                                     View trailing, final Runnable click) {
+    static View circleIcon(Activity a, int res) {
+        return circleIcon(a, a.getResources().getDrawable(res), true, CIRCLE_ICON);
+    }
+
+    static View circleGlyph(Activity a, int glyph) {
+        return circleIcon(a, new Glyphs(glyph, CIRCLE_ICON), false, 0);
+    }
+
+    static LinearLayout card(Activity a, View lead, CharSequence title, CharSequence sub,
+                             View trailing, final Runnable click) {
         LinearLayout c = new LinearLayout(a);
         c.setOrientation(LinearLayout.HORIZONTAL);
         c.setGravity(Gravity.CENTER_VERTICAL);
@@ -147,8 +172,10 @@ final class AppMenu {
         }
         c.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (trailing != null) {
-            c.addView(trailing, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tl.leftMargin = dp(a, 10);
+            c.addView(trailing, tl);
         }
         if (click != null) {
             c.setOnClickListener(new View.OnClickListener() {
@@ -165,25 +192,91 @@ final class AppMenu {
         return c;
     }
 
-    private static TextView chevron(Activity a) {
+    static TextView chevron(Activity a) {
         return text(a, "\u203A", 30, SUB);
     }
 
-    private static ImageView preview(Activity a, Drawable d, int sizeDp) {
+    static ImageView preview(Activity a, Drawable d, int sizeDp) {
         ImageView iv = new ImageView(a);
         iv.setImageDrawable(d);
         iv.setLayoutParams(new LinearLayout.LayoutParams(dp(a, sizeDp), dp(a, sizeDp)));
         return iv;
     }
 
+    static TextView pillButton(Activity a, String label, final Runnable click) {
+        TextView t = text(a, label, 20, TXT);
+        t.setGravity(Gravity.CENTER);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        GradientDrawable ob = new GradientDrawable();
+        ob.setColor(CARD);
+        ob.setStroke(dp(a, 2), 0xFF9A9A9A);
+        ob.setCornerRadius(dp(a, 40));
+        t.setBackground(ob);
+        t.setPadding(dp(a, 20), dp(a, 20), dp(a, 20), dp(a, 20));
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                click.run();
+            }
+        });
+        return t;
+    }
+
+    static LinearLayout.LayoutParams pillParams(Activity a) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(a, 24);
+        lp.leftMargin = dp(a, 30);
+        lp.rightMargin = dp(a, 30);
+        return lp;
+    }
+
+    /** On/off toggle (off: dhusar track + kalo ghundi, on: neelo track + seto ghundi). */
+    static final class ToggleView extends View {
+        private boolean on;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        ToggleView(Activity a, boolean on) {
+            super(a);
+            this.on = on;
+        }
+
+        void set(boolean v) {
+            on = v;
+            invalidate();
+        }
+
+        @Override
+        protected void onMeasure(int w, int h) {
+            setMeasuredDimension(dp(getContext(), 54), dp(getContext(), 32));
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth();
+            float h = getHeight();
+            p.setColor(on ? 0xFF4FC3F7 : 0xFFBDBDBD);
+            c.drawRoundRect(new RectF(0, 0, w, h), h / 2f, h / 2f, p);
+            p.setColor(on ? 0xFFFFFFFF : 0xFF1B1B1B);
+            float r = h * 0.34f;
+            c.drawCircle(on ? w - h / 2f : h / 2f, h / 2f, r, p);
+        }
+    }
+
     // ===================== 1. Main menu =====================
 
-    static void show(final Activity a, final ResolveInfo info, Drawable headerIcon,
-                     final String appName, List<Row> main, List<Row> more,
-                     final Runnable onRename, final Runnable onInfo,
-                     final Runnable onSettings, final Runnable onIconChanged) {
+    private Runnable closeThen(final Runnable r) {
+        return new Runnable() {
+            @Override
+            public void run() {
+                current.dismiss();
+                r.run();
+            }
+        };
+    }
+
+    private void showMain() {
         final LinearLayout b = box(a);
-        final Dialog[] dd = new Dialog[1];
 
         // ---- header: [icon naam pencil]   (i)
         LinearLayout header = new LinearLayout(a);
@@ -206,27 +299,27 @@ final class AppMenu {
         pill.addView(nm, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         ImageView pen = new ImageView(a);
-        pen.setImageResource(android.R.drawable.ic_menu_edit);
-        pen.setColorFilter(SUB, PorterDuff.Mode.SRC_IN);
+        pen.setImageDrawable(new Glyphs(Glyphs.PENCIL, SUB));
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(a, 24), dp(a, 24));
         plp.leftMargin = dp(a, 14);
         pill.addView(pen, plp);
         pill.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                dd[0].dismiss();
-                showEdit(a, info, appName, onRename, onIconChanged);
+                current.dismiss();
+                showEdit();
             }
         });
-        header.addView(pill, new LinearLayout.LayoutParams(0,
-            ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        header.addView(pill, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        header.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
 
         View infoBtn = circleIcon(a, android.R.drawable.ic_menu_info_details);
         infoBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                dd[0].dismiss();
-                onInfo.run();
+                current.dismiss();
+                host.appInfo();
             }
         });
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(a, 56), dp(a, 56));
@@ -237,158 +330,247 @@ final class AppMenu {
         hp.bottomMargin = dp(a, 18);
         b.addView(header, hp);
 
-        // ---- main options
-        for (final Row r : main) {
-            b.addView(card(a, circleIcon(a, r.icon), r.title, r.sub, null, new Runnable() {
+        // ---- main options: Favorites, Add to Folder, Hide ...
+        for (Row r : mainTop) addRow(b, r);
+        b.addView(card(a, circleGlyph(a, Glyphs.FOLDER), "Add to Folder", folderSub(), null,
+            closeThen(new Runnable() {
                 @Override
                 public void run() {
-                    dd[0].dismiss();
-                    r.action.run();
+                    showFolders();
+                }
+            })));
+        for (Row r : mainBottom) addRow(b, r);
+
+        // ---- More: dabda "More" line hatchha, ra tala ko 3 option dekhinchha
+        final LinearLayout moreBox = new LinearLayout(a);
+        moreBox.setOrientation(LinearLayout.VERTICAL);
+        moreBox.setVisibility(View.GONE);
+        LinearLayout.LayoutParams mbp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mbp.topMargin = dp(a, 14);
+
+        moreBox.addView(card(a, circleGlyph(a, Glyphs.POPUP), "Edit " + appName + " Pop-Up",
+            "Shows when you swipe right on " + appName, null, closeThen(new Runnable() {
+                @Override
+                public void run() {
+                    AppPopup.edit(a, info, appName, new Runnable() {
+                        @Override
+                        public void run() {
+                            showMain();
+                        }
+                    });
+                }
+            })));
+        moreBox.addView(card(a, circleGlyph(a, Glyphs.HOURGLASS), "Screen Time", null, null,
+            closeThen(new Runnable() {
+                @Override
+                public void run() {
+                    ScreenTime.show(a, info, appName, new Runnable() {
+                        @Override
+                        public void run() {
+                            showMain();
+                        }
+                    });
+                }
+            })));
+        final ToggleView tg = new ToggleView(a, MusicStrip.isMusic(a, pkg));
+        moreBox.addView(card(a, circleGlyph(a, Glyphs.MUSIC), "Set as Music App",
+            "Music apps appear when headphones or speakers are connected", tg, new Runnable() {
+                @Override
+                public void run() {
+                    boolean now = !MusicStrip.isMusic(a, pkg);
+                    MusicStrip.setMusic(a, pkg, now);
+                    tg.set(now);
+                    host.changed();
                 }
             }));
+        for (Row r : extraMore) {
+            moreBox.addView(card(a, circleIcon(a, r.icon), r.title, r.sub, null, rowAction(r)));
         }
-
-        // ---- More (expand / collapse)
-        if (more != null && !more.isEmpty()) {
-            final LinearLayout moreBox = new LinearLayout(a);
-            moreBox.setOrientation(LinearLayout.VERTICAL);
-            moreBox.setVisibility(View.GONE);
-            for (final Row r : more) {
-                moreBox.addView(card(a, circleIcon(a, r.icon), r.title, r.sub, null, new Runnable() {
-                    @Override
-                    public void run() {
-                        dd[0].dismiss();
-                        r.action.run();
-                    }
-                }));
+        final LinearLayout moreCard = card(a, circleIcon(a, android.R.drawable.ic_menu_more),
+            "More", null, arrowDown(), null);
+        moreCard.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                moreCard.setVisibility(View.GONE);
+                moreBox.setVisibility(View.VISIBLE);
             }
-            final ImageView arrow = new ImageView(a);
-            arrow.setImageResource(android.R.drawable.arrow_down_float);
-            arrow.setColorFilter(SUB, PorterDuff.Mode.SRC_IN);
-            LinearLayout moreCard = card(a, circleIcon(a, android.R.drawable.ic_menu_more),
-                "More", null, arrow, null);
-            moreCard.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    boolean open = moreBox.getVisibility() != View.VISIBLE;
-                    moreBox.setVisibility(open ? View.VISIBLE : View.GONE);
-                    arrow.animate().rotation(open ? 180f : 0f).setDuration(180).start();
-                }
-            });
-            b.addView(moreCard);
-            b.addView(moreBox);
-        }
+        });
+        b.addView(moreCard);
+        b.addView(moreBox, mbp);
 
         // ---- Tinku Settings
         View gap = new View(a);
         b.addView(gap, new LinearLayout.LayoutParams(1, dp(a, 14)));
         b.addView(card(a, circleIcon(a, android.R.drawable.ic_menu_preferences),
-            "Tinku Settings", null, null, new Runnable() {
+            "Tinku Settings", null, null, closeThen(new Runnable() {
                 @Override
                 public void run() {
-                    dd[0].dismiss();
-                    onSettings.run();
+                    host.settings();
                 }
-            }));
+            })));
 
-        dd[0] = newSheet(a, b);
-        open(a, dd[0]);
+        current = new SheetDialog(a, b, 1f, null, false);
+        current.open();
+    }
+
+    private ImageView arrowDown() {
+        ImageView arrow = new ImageView(a);
+        arrow.setImageResource(android.R.drawable.arrow_down_float);
+        arrow.setColorFilter(SUB, PorterDuff.Mode.SRC_IN);
+        return arrow;
+    }
+
+    private Runnable rowAction(final Row r) {
+        return closeThen(r.action);
+    }
+
+    private void addRow(LinearLayout b, Row r) {
+        b.addView(card(a, circleIcon(a, r.icon), r.title, r.sub, null, rowAction(r)));
+    }
+
+    private String folderSub() {
+        StringBuilder sb = new StringBuilder();
+        for (String n : Folders.names(a)) {
+            if (Folders.contains(a, n, pkg)) {
+                if (sb.length() > 0) sb.append(", ");
+                sb.append(n);
+            }
+        }
+        return sb.length() == 0 ? null : "In: " + sb;
     }
 
     // ===================== 2. Pencil: Rename / Change Icon =====================
 
-    private static void showEdit(final Activity a, final ResolveInfo info, final String appName,
-                                 final Runnable onRename, final Runnable onIconChanged) {
+    private void showEdit() {
         LinearLayout b = box(a);
         b.addView(heading(a, appName));
-        final Dialog[] dd = new Dialog[1];
-        b.addView(card(a, circleIcon(a, android.R.drawable.ic_menu_edit), "Rename", null,
-            chevron(a), new Runnable() {
+        b.addView(card(a, circleGlyph(a, Glyphs.PENCIL), "Rename", null, chevron(a),
+            closeThen(new Runnable() {
                 @Override
                 public void run() {
-                    dd[0].dismiss();
-                    onRename.run();
+                    host.rename();
                 }
-            }));
+            })));
         b.addView(card(a, circleIcon(a, android.R.drawable.ic_menu_gallery), "Change Icon", null,
-            chevron(a), new Runnable() {
+            chevron(a), closeThen(new Runnable() {
                 @Override
                 public void run() {
-                    dd[0].dismiss();
-                    showIcons(a, info, appName, onIconChanged);
+                    showIcons();
                 }
-            }));
-        dd[0] = newSheet(a, b);
-        open(a, dd[0]);
+            })));
+        current = new SheetDialog(a, b, 1f, new Runnable() {
+            @Override
+            public void run() {
+                showMain();
+            }
+        }, false);
+        current.open();
     }
 
-    // ===================== 3. Change Icon: Original / Dots =====================
+    // ===================== 3. Change Icon: Original + styles =====================
 
-    private static void showIcons(final Activity a, final ResolveInfo info, final String appName,
-                                  final Runnable onChanged) {
-        final String pkg = info.activityInfo.packageName;
+    private void showIcons() {
         final String cur = AppAdapter.iconStyle(a, pkg);
+        final String curKey = ("dot".equals(cur) || "diamond".equals(cur)) ? "dots" : cur;
+        final int tone = AppAdapter.tone(a);
         LinearLayout b = box(a);
-        b.addView(heading(a, "Change Icon of " + appName));
+        TextView h = heading(a, "Change Icon of " + appName);
+        // mathi ko heading thichda main menu ma pharkine
+        h.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                current.back();
+            }
+        });
+        b.addView(h);
         b.addView(label(a, "Icon styles"));
-        final Dialog[] dd = new Dialog[1];
 
-        TextView tick1 = cur.length() == 0 ? text(a, "\u2713", 24, TXT) : null;
         b.addView(card(a, preview(a, info.loadIcon(a.getPackageManager()), 44), "Original", null,
-            tick1, new Runnable() {
+            curKey.length() == 0 ? check() : chevron(a), closeThen(new Runnable() {
                 @Override
                 public void run() {
                     AppAdapter.setIconStyle(a, pkg, "", "app");
-                    dd[0].dismiss();
-                    onChanged.run();
+                    host.changed();
                 }
-            }));
+            })));
 
-        TextView tick2 = cur.length() > 0 ? text(a, "\u2713", 24, TXT) : chevronOrNull(a);
-        b.addView(card(a, preview(a, new DotIconDrawable(false, 0xFF4FC3F7), 44), "Dots", null,
-            tick2, new Runnable() {
-                @Override
-                public void run() {
-                    dd[0].dismiss();
-                    showDots(a, info, appName, onChanged);
-                }
-            }));
+        for (final String[] st : IconStyles.LIST) {
+            final String key = st[0];
+            Drawable pv = "dots".equals(key)
+                ? new DotIconDrawable(false, AppAdapter.appColorOf(a, info))
+                : IconStyles.make(a, info, key, tone);
+            b.addView(card(a, preview(a, pv, 48), st[1], null,
+                key.equals(curKey) ? check() : chevron(a), closeThen(new Runnable() {
+                    @Override
+                    public void run() {
+                        if ("dots".equals(key)) {
+                            showDots();
+                        } else {
+                            AppAdapter.setIconStyle(a, pkg, key, "app");
+                            host.changed();
+                        }
+                    }
+                })));
+        }
 
-        dd[0] = newSheet(a, b);
-        open(a, dd[0]);
+        // Suru ma thorai option matra (aadha screen), mathi tanda pura dekhinchha
+        current = new SheetDialog(a, b, 0.55f, new Runnable() {
+            @Override
+            public void run() {
+                showMain();
+            }
+        }, false);
+        current.open();
     }
 
-    private static TextView chevronOrNull(Activity a) {
-        return chevron(a);
+    private TextView check() {
+        return text(a, "\u2713", 24, TXT);
     }
 
     // ===================== 4. Dots: Shape + Colour =====================
 
-    private static void showDots(final Activity a, final ResolveInfo info, final String appName,
-                                 final Runnable onChanged) {
-        final String pkg = info.activityInfo.packageName;
+    private void showDots() {
         final String[] shape = { "diamond".equals(AppAdapter.iconStyle(a, pkg)) ? "diamond" : "dot" };
         final String[] colour = { AppAdapter.iconColorMode(a, pkg) };
         final int appCol = AppAdapter.appColorOf(a, info);
         final int themeCol = AppAdapter.tone(a);
 
         LinearLayout b = box(a);
-        b.addView(heading(a, "Choose Your Style"));
+        TextView h = heading(a, "Choose Your Style");
+        h.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                current.back();
+            }
+        });
+        b.addView(h);
 
-        // live preview
         final ImageView prev = new ImageView(a);
-        prev.setLayoutParams(new LinearLayout.LayoutParams(dp(a, 48), dp(a, 48)));
         b.addView(card(a, prev, appName, null, null, null));
 
         b.addView(label(a, "Shape"));
         final TextView rDot = text(a, "", 30, TXT);
         final TextView rDia = text(a, "", 30, TXT);
+        final TextView rApp = text(a, "", 30, TXT);
+        final TextView rTheme = text(a, "", 30, TXT);
+        final Runnable upd = new Runnable() {
+            @Override
+            public void run() {
+                int col = "theme".equals(colour[0]) ? themeCol : appCol;
+                prev.setImageDrawable(new DotIconDrawable("diamond".equals(shape[0]), col));
+                rDot.setText("dot".equals(shape[0]) ? "\u25C9" : "\u25CB");
+                rDia.setText("diamond".equals(shape[0]) ? "\u25C9" : "\u25CB");
+                rApp.setText("app".equals(colour[0]) ? "\u25C9" : "\u25CB");
+                rTheme.setText("theme".equals(colour[0]) ? "\u25C9" : "\u25CB");
+            }
+        };
         b.addView(card(a, preview(a, new DotIconDrawable(false, 0xFF4FC3F7), 48), "Dot", null, rDot,
             new Runnable() {
                 @Override
                 public void run() {
                     shape[0] = "dot";
-                    refreshPreview(a, prev, shape, colour, appCol, themeCol, rDot, rDia, null, null);
+                    upd.run();
                 }
             }));
         b.addView(card(a, preview(a, new DotIconDrawable(true, 0xFF4FC3F7), 48), "Diamond", null, rDia,
@@ -396,19 +578,17 @@ final class AppMenu {
                 @Override
                 public void run() {
                     shape[0] = "diamond";
-                    refreshPreview(a, prev, shape, colour, appCol, themeCol, rDot, rDia, null, null);
+                    upd.run();
                 }
             }));
 
         b.addView(label(a, "Colour Palette"));
-        final TextView rApp = text(a, "", 30, TXT);
-        final TextView rTheme = text(a, "", 30, TXT);
         b.addView(card(a, preview(a, new DotIconDrawable(false, appCol), 48), "App colours", null, rApp,
             new Runnable() {
                 @Override
                 public void run() {
                     colour[0] = "app";
-                    refreshPreview(a, prev, shape, colour, appCol, themeCol, rDot, rDia, rApp, rTheme);
+                    upd.run();
                 }
             }));
         b.addView(card(a, preview(a, new DotIconDrawable(false, themeCol), 48), "Theme colours", null, rTheme,
@@ -416,49 +596,103 @@ final class AppMenu {
                 @Override
                 public void run() {
                     colour[0] = "theme";
-                    refreshPreview(a, prev, shape, colour, appCol, themeCol, rDot, rDia, rApp, rTheme);
+                    upd.run();
                 }
             }));
-        refreshPreview(a, prev, shape, colour, appCol, themeCol, rDot, rDia, rApp, rTheme);
+        upd.run();
 
-        final Dialog[] dd = new Dialog[1];
-        TextView apply = text(a, "Apply", 20, TXT);
-        apply.setGravity(Gravity.CENTER);
-        apply.setTypeface(Typeface.DEFAULT_BOLD);
-        GradientDrawable ob = new GradientDrawable();
-        ob.setColor(0xFF2C2C2C);
-        ob.setStroke(dp(a, 2), 0xFF9A9A9A);
-        ob.setCornerRadius(dp(a, 40));
-        apply.setBackground(ob);
-        apply.setPadding(dp(a, 20), dp(a, 20), dp(a, 20), dp(a, 20));
-        apply.setOnClickListener(new View.OnClickListener() {
+        b.addView(pillButton(a, "Apply", closeThen(new Runnable() {
             @Override
-            public void onClick(View v) {
+            public void run() {
                 AppAdapter.setIconStyle(a, pkg, shape[0], colour[0]);
-                dd[0].dismiss();
-                onChanged.run();
+                host.changed();
             }
-        });
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        alp.topMargin = dp(a, 26);
-        alp.leftMargin = dp(a, 30);
-        alp.rightMargin = dp(a, 30);
-        b.addView(apply, alp);
+        })), pillParams(a));
 
-        dd[0] = newSheet(a, b);
-        open(a, dd[0]);
+        current = new SheetDialog(a, b, 1f, new Runnable() {
+            @Override
+            public void run() {
+                showIcons();
+            }
+        }, false);
+        current.open();
     }
 
-    /** Preview badlne ra radio (selected = filled) update garne. null bhaye skip. */
-    private static void refreshPreview(Activity a, ImageView prev, String[] shape, String[] colour,
-                                       int appCol, int themeCol, TextView rDot, TextView rDia,
-                                       TextView rApp, TextView rTheme) {
-        int col = "theme".equals(colour[0]) ? themeCol : appCol;
-        prev.setImageDrawable(new DotIconDrawable("diamond".equals(shape[0]), col));
-        rDot.setText("dot".equals(shape[0]) ? "\u25C9" : "\u25CB");
-        rDia.setText("diamond".equals(shape[0]) ? "\u25C9" : "\u25CB");
-        if (rApp != null) rApp.setText("app".equals(colour[0]) ? "\u25C9" : "\u25CB");
-        if (rTheme != null) rTheme.setText("theme".equals(colour[0]) ? "\u25C9" : "\u25CB");
+    // ===================== 5. Add to Folder =====================
+
+    private void showFolders() {
+        LinearLayout b = box(a);
+        TextView h = heading(a, "Add to Folder");
+        h.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                current.back();
+            }
+        });
+        b.addView(h);
+
+        for (final String name : Folders.names(a)) {
+            boolean in = Folders.contains(a, name, pkg);
+            int n = Folders.apps(a, name).size();
+            b.addView(card(a, circleGlyph(a, Glyphs.FOLDER), name, n + (n == 1 ? " app" : " apps"),
+                in ? check() : null, closeThen(new Runnable() {
+                    @Override
+                    public void run() {
+                        Folders.toggle(a, name, pkg);
+                        host.changed();
+                    }
+                })));
+        }
+        b.addView(card(a, circleIcon(a, android.R.drawable.ic_menu_add), "New folder", null, null,
+            closeThen(new Runnable() {
+                @Override
+                public void run() {
+                    showNewFolder();
+                }
+            })));
+
+        current = new SheetDialog(a, b, 1f, new Runnable() {
+            @Override
+            public void run() {
+                showMain();
+            }
+        }, false);
+        current.open();
+    }
+
+    private void showNewFolder() {
+        LinearLayout b = box(a);
+        b.addView(heading(a, "New folder"));
+        final EditText input = new EditText(a);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        input.setHint("Folder ko naam");
+        input.setTextColor(TXT);
+        input.setHintTextColor(SUB);
+        input.setTextSize(20);
+        input.setBackground(round(CARD, dp(a, 16)));
+        input.setPadding(dp(a, 18), dp(a, 14), dp(a, 18), dp(a, 14));
+        b.addView(input, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        b.addView(pillButton(a, "Create", new Runnable() {
+            @Override
+            public void run() {
+                String name = input.getText().toString().trim();
+                if (name.length() == 0) {
+                    Toast.makeText(a, "Folder ko naam lekhnus", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                current.dismiss();
+                Folders.add(a, name, pkg);
+                host.changed();
+            }
+        }), pillParams(a));
+        current = new SheetDialog(a, b, 1f, new Runnable() {
+            @Override
+            public void run() {
+                showFolders();
+            }
+        }, true);
+        current.open();
     }
 }
