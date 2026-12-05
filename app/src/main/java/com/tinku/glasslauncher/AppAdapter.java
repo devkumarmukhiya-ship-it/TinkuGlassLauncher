@@ -64,6 +64,80 @@ public class AppAdapter extends BaseAdapter {
         synchronized (LABEL_CACHE) {
             LABEL_CACHE.clear();
         }
+        synchronized (COLOR_CACHE) {
+            COLOR_CACHE.clear();
+        }
+    }
+
+    // ----- Per-app icon style: "" (original) | "dot" | "diamond" -----
+    public static String iconStyle(Context ctx, String pkg) {
+        return ctx.getSharedPreferences("tinku", Context.MODE_PRIVATE).getString("icstyle:" + pkg, "");
+    }
+
+    /** "app" = app ko aafno rang, "theme" = launcher ko text rang */
+    public static String iconColorMode(Context ctx, String pkg) {
+        return ctx.getSharedPreferences("tinku", Context.MODE_PRIVATE).getString("iccolor:" + pkg, "app");
+    }
+
+    public static void setIconStyle(Context ctx, String pkg, String style, String colorMode) {
+        SharedPreferences.Editor ed = ctx.getSharedPreferences("tinku", Context.MODE_PRIVATE).edit();
+        if (style == null || style.length() == 0) {
+            ed.remove("icstyle:" + pkg).remove("iccolor:" + pkg);
+        } else {
+            ed.putString("icstyle:" + pkg, style).putString("iccolor:" + pkg, colorMode);
+        }
+        ed.apply();
+    }
+
+    private static final HashMap<String, Integer> COLOR_CACHE = new HashMap<String, Integer>();
+
+    /** App icon ko mukhya rang (dherai rangin pixel haru ko aausat). */
+    public static int appColorOf(Context ctx, ResolveInfo info) {
+        String key = info.activityInfo.packageName;
+        synchronized (COLOR_CACHE) {
+            Integer c = COLOR_CACHE.get(key);
+            if (c != null) return c;
+        }
+        int result = 0xFFFFFFFF;
+        try {
+            Drawable d = info.loadIcon(ctx.getPackageManager());
+            int n = 32;
+            Bitmap bmp = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
+            Canvas cv = new Canvas(bmp);
+            d.setBounds(0, 0, n, n);
+            d.draw(cv);
+            float[] hsv = new float[3];
+            double wr = 0, wg = 0, wb = 0, wt = 0;
+            double ar = 0, ag = 0, ab = 0, at = 0;
+            for (int y = 0; y < n; y++) {
+                for (int x = 0; x < n; x++) {
+                    int px = bmp.getPixel(x, y);
+                    if (Color.alpha(px) < 128) continue;
+                    Color.colorToHSV(px, hsv);
+                    double w = hsv[1] * hsv[2];
+                    wr += Color.red(px) * w;
+                    wg += Color.green(px) * w;
+                    wb += Color.blue(px) * w;
+                    wt += w;
+                    ar += Color.red(px);
+                    ag += Color.green(px);
+                    ab += Color.blue(px);
+                    at += 1;
+                }
+            }
+            if (wt > 3) {
+                result = Color.rgb((int) (wr / wt), (int) (wg / wt), (int) (wb / wt));
+            } else if (at > 0) {
+                result = Color.rgb((int) (ar / at), (int) (ag / at), (int) (ab / at));
+            }
+            bmp.recycle();
+        } catch (Exception e) {
+            // rang paina sakiyena: sadai seto
+        }
+        synchronized (COLOR_CACHE) {
+            COLOR_CACHE.put(key, result);
+        }
+        return result;
     }
 
     private static final HashMap<String, Boolean> GLYPH_CACHE = new HashMap<String, Boolean>();
@@ -113,6 +187,11 @@ public class AppAdapter extends BaseAdapter {
     }
 
     public static Drawable iconOf(Context ctx, ResolveInfo info, int tint) {
+        String style = iconStyle(ctx, info.activityInfo.packageName);
+        if (style.length() > 0) {
+            boolean theme = "theme".equals(iconColorMode(ctx, info.activityInfo.packageName));
+            return new DotIconDrawable("diamond".equals(style), theme ? tint : appColorOf(ctx, info));
+        }
         Drawable d = info.loadIcon(ctx.getPackageManager());
         SharedPreferences p = ctx.getSharedPreferences("tinku", Context.MODE_PRIVATE);
         if (!p.getBoolean("mono", false)) {

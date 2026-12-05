@@ -3334,19 +3334,56 @@ public class MainActivity extends Activity {
     private void showMenu(final ResolveInfo info, final View homeRow) {
         final String pkg = info.activityInfo.packageName;
         final boolean isFav = getFavorites().contains(pkg);
-        List<String> labels = new ArrayList<String>();
-        List<Integer> icons = new ArrayList<Integer>();
-        List<Runnable> actions = new ArrayList<Runnable>();
+        final boolean sysApp = isSystemApp(info);
+        final boolean updatedSys = isUpdatedSystemApp(info);
+        List<AppMenu.Row> main = new ArrayList<AppMenu.Row>();
+        List<AppMenu.Row> more = new ArrayList<AppMenu.Row>();
+
+        main.add(new AppMenu.Row(isFav ? "Remove from Favorites" : "Add to Favorites", null,
+            isFav ? android.R.drawable.btn_star_big_on : android.R.drawable.btn_star_big_off,
+            () -> {
+                Set<String> favs = getFavorites();
+                if (isFav) {
+                    favs.remove(pkg);
+                    prefs.edit().remove("fpx:" + pkg).remove("fpy:" + pkg).apply();
+                } else {
+                    favs.add(pkg);
+                }
+                saveFavorites(favs);
+                refreshFavorites();
+                refreshDrawerKeepScroll();
+            }));
+
+        main.add(new AppMenu.Row("Hide From App List",
+            (sysApp && !updatedSys) ? "This is a system app and can't be uninstalled." : null,
+            android.R.drawable.ic_menu_view,
+            () -> {
+                Set<String> h = getHidden();
+                h.add(pkg);
+                saveHidden(h);
+                refreshAll();
+                Toast.makeText(this, "Hidden. Long-press the home screen > Hidden apps to show again",
+                    Toast.LENGTH_LONG).show();
+            }));
+
+        if (updatedSys) {
+            // Phone ko original app ma naya update halieko chha: update matra hataune
+            main.add(new AppMenu.Row("Uninstall latest update", "App phone ma nai rahancha",
+                android.R.drawable.ic_menu_revert, () -> askRemoveUpdate(info)));
+        } else if (!sysApp) {
+            main.add(new AppMenu.Row("Uninstall app", null, android.R.drawable.ic_menu_delete, () -> {
+                Intent i = new Intent(Intent.ACTION_DELETE);
+                i.setData(Uri.parse("package:" + pkg));
+                startActivity(i);
+            }));
+        }
 
         if (homeRow != null) {
             final boolean line = isFavLine();
-            labels.add(line ? "Move all favourites" : "Drag anywhere");
-            icons.add(android.R.drawable.ic_menu_mylocation);
-            actions.add(() -> startDragFav(info, homeRow));
+            more.add(new AppMenu.Row(line ? "Move all favourites" : "Drag anywhere", null,
+                android.R.drawable.ic_menu_mylocation, () -> startDragFav(info, homeRow)));
             if (line ? prefs.contains("fx") : hasFavPos(pkg)) {
-                labels.add("Reset position");
-                icons.add(android.R.drawable.ic_menu_revert);
-                actions.add(() -> {
+                more.add(new AppMenu.Row("Reset position", null, android.R.drawable.ic_menu_revert, () -> {
                     if (line) {
                         prefs.edit().remove("fx").remove("fy").apply();
                         applyFavPos();
@@ -3354,69 +3391,26 @@ public class MainActivity extends Activity {
                         prefs.edit().remove("fpx:" + pkg).remove("fpy:" + pkg).apply();
                         refreshFavorites();
                     }
-                });
+                }));
             }
         }
+        more.add(new AppMenu.Row("App info", null, android.R.drawable.ic_menu_info_details,
+            () -> openAppInfo(pkg)));
 
-        labels.add(isFav ? "Remove from favourites" : "Favourite");
-        icons.add(isFav ? android.R.drawable.btn_star_big_on : android.R.drawable.btn_star_big_off);
-        actions.add(() -> {
-            Set<String> favs = getFavorites();
-            if (isFav) {
-                favs.remove(pkg);
-                prefs.edit().remove("fpx:" + pkg).remove("fpy:" + pkg).apply();
-            } else {
-                favs.add(pkg);
-            }
-            saveFavorites(favs);
-            refreshFavorites();
-            refreshDrawerKeepScroll();
-        });
-
-        labels.add("Rename");
-        icons.add(android.R.drawable.ic_menu_edit);
-        actions.add(() -> showRename(info));
-
-        labels.add("Hide from app list");
-        icons.add(android.R.drawable.ic_menu_view);
-        actions.add(() -> {
-            Set<String> h = getHidden();
-            h.add(pkg);
-            saveHidden(h);
-            refreshAll();
-            Toast.makeText(this, "Hidden. Long-press the home screen > Hidden apps to show again", Toast.LENGTH_LONG).show();
-        });
-
-        labels.add("App info");
-        icons.add(android.R.drawable.ic_menu_info_details);
-        actions.add(() -> {
-            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-            i.setData(Uri.parse("package:" + pkg));
-            startActivity(i);
-        });
-
-        final boolean sysApp = isSystemApp(info);
-        final boolean updatedSys = isUpdatedSystemApp(info);
-        if (updatedSys) {
-            // Phone ko original app ma naya update halieko chha: update matra hataune,
-            // app phone ma nai rahancha (factory version ma pharkancha).
-            labels.add("Uninstall latest update");
-            icons.add(android.R.drawable.ic_menu_revert);
-            actions.add(() -> askRemoveUpdate(info));
-        } else if (!sysApp) {
-            labels.add("Uninstall app");
-            icons.add(android.R.drawable.ic_menu_delete);
-            actions.add(() -> {
-                Intent i = new Intent(Intent.ACTION_DELETE);
-                i.setData(Uri.parse("package:" + pkg));
-                startActivity(i);
+        AppMenu.show(this, info, info.loadIcon(pm), labelOf(info), main, more,
+            () -> showRename(info),
+            () -> openAppInfo(pkg),
+            () -> showSettings(),
+            () -> {
+                refreshAll();
+                refreshDrawerKeepScroll();
             });
-        }
+    }
 
-        int[] ic = new int[icons.size()];
-        for (int k = 0; k < ic.length; k++) ic[k] = icons.get(k);
-        showSheet(info.loadIcon(pm), sysApp ? labelOf(info) + " (System app)" : labelOf(info),
-            labels.toArray(new String[0]), ic, actions.toArray(new Runnable[0]));
+    private void openAppInfo(String pkg) {
+        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+        i.setData(Uri.parse("package:" + pkg));
+        startActivity(i);
     }
 
     /** true when a phone's built-in app has a newer version installed on top of it. */
