@@ -3396,8 +3396,15 @@ public class MainActivity extends Activity {
         });
 
         final boolean sysApp = isSystemApp(info);
-        if (!sysApp) {
-            labels.add("Uninstall");
+        final boolean updatedSys = isUpdatedSystemApp(info);
+        if (updatedSys) {
+            // Phone ko original app ma naya update halieko chha: update matra hataune,
+            // app phone ma nai rahancha (factory version ma pharkancha).
+            labels.add("Uninstall latest update");
+            icons.add(android.R.drawable.ic_menu_revert);
+            actions.add(() -> askRemoveUpdate(info));
+        } else if (!sysApp) {
+            labels.add("Uninstall app");
             icons.add(android.R.drawable.ic_menu_delete);
             actions.add(() -> {
                 Intent i = new Intent(Intent.ACTION_DELETE);
@@ -3410,6 +3417,36 @@ public class MainActivity extends Activity {
         for (int k = 0; k < ic.length; k++) ic[k] = icons.get(k);
         showSheet(info.loadIcon(pm), sysApp ? labelOf(info) + " (System app)" : labelOf(info),
             labels.toArray(new String[0]), ic, actions.toArray(new Runnable[0]));
+    }
+
+    /** true when a phone's built-in app has a newer version installed on top of it. */
+    private boolean isUpdatedSystemApp(ResolveInfo info) {
+        int f = info.activityInfo.applicationInfo.flags;
+        return (f & android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0;
+    }
+
+    /** Android le "factory version ma pharkaune?" dialog dekhaunchha; update matra hatchha. */
+    private void askRemoveUpdate(final ResolveInfo info) {
+        final String pkg = info.activityInfo.packageName;
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("Uninstall latest update")
+            .setMessage(labelOf(info) + " ko naya update matra hatchha. App phone ma nai rahancha ra "
+                + "phone ko original version ma pharkancha.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Uninstall update", (d, w) -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_DELETE);
+                    i.setData(Uri.parse("package:" + pkg));
+                    startActivity(i);
+                } catch (Exception e) {
+                    // Kehi phone ma yo dialog khuldaina: App info ma "Uninstall updates" huncha
+                    Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                    i.setData(Uri.parse("package:" + pkg));
+                    startActivity(i);
+                    Toast.makeText(this, "Uninstall updates (⋮ menu) thichnus", Toast.LENGTH_LONG).show();
+                }
+            })
+            .show();
     }
 
     /** true for apps that came with the phone (cannot be uninstalled normally). */
