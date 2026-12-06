@@ -3680,6 +3680,7 @@ public class MainActivity extends Activity {
     private TextView alphaBubble;
     private float alphaOrigTop;
     private float alphaDownRawY;
+    private float alphaCenterX;
     private boolean alphaActive;
 
     /**
@@ -3704,6 +3705,7 @@ public class MainActivity extends Activity {
                     int[] loc = new int[2];
                     v.getLocationOnScreen(loc);
                     alphaOrigTop = loc[1] - v.getTranslationY();
+                    alphaCenterX = loc[0] + v.getWidth() / 2f - v.getTranslationX();
                     alphaDownRawY = event.getRawY();
                     alphaActive = true;
                 }
@@ -3726,55 +3728,70 @@ public class MainActivity extends Activity {
         });
     }
 
+    /**
+     * Thichdai bar alik bahir (96dp) niskinchha; finger left tira gayo bhane pura screen ma
+     * finger sanga janchha. Finger bar bhanda mathi/tala gayo bhane bar pani sarchha.
+     * Chuneko letter finger ko thau ma hunchha, aru letter haru kamaan (gaussian curve) ma.
+     */
     private void applyAlphaCurve(float rawX, float rawY) {
         int n = alphabetBar.getChildCount();
+        if (n == 0) return;
+        float density = getResources().getDisplayMetrics().density;
         float step = dp(ROW_DP);
-        int[] loc = new int[2];
-        alphabetBar.getLocationOnScreen(loc);
-        float barCenterX = loc[0] + alphabetBar.getWidth() / 2f;
-        float pull = Math.max(0f, Math.min(barCenterX - rawX, dp(180))) * 0.75f;
+        float topEff = alphaOrigTop + alphabetBar.getPaddingTop();
+        float bottomEff = topEff + n * step;
 
-        // Bar pani finger sanga mathi/tala sarchha (screen bhitra matra)
-        float barH = alphabetBar.getHeight();
-        float screenH = getResources().getDisplayMetrics().heightPixels;
-        float t = 0.5f * (rawY - alphaDownRawY);
-        t = Math.max(dp(40) - alphaOrigTop, Math.min(screenH - dp(30) - (alphaOrigTop + barH), t));
+        // mathi/tala: finger bar ko range bhanda bahira gayo bhane matra bar sarchha
+        float t = 0f;
+        if (rawY < topEff) t = rawY - topEff;
+        else if (rawY > bottomEff) t = rawY - bottomEff;
         alphabetBar.setTranslationY(t);
 
-        float sigma = 5.2f;
+        // kun letter finger ko tala chha (continuous)
+        float sel = (rawY - t - topEff) / step - 0.5f;
+        sel = Math.max(0f, Math.min(n - 1f, sel));
+
+        // bahira niskane duri: kam se kam 96dp, finger tira tanyo bhane tyo anusar
+        float minPull = dp(96);
+        float pull = Math.max(minPull, alphaCenterX - rawX - dp(36));
+        pull = Math.min(pull, alphaCenterX - dp(48));
+        float sigma = 2.8f + 0.016f * (pull / density);
+
         for (int i = 0; i < n; i++) {
-            View c = alphabetBar.getChildAt(i);
-            float ci = alphaOrigTop + alphabetBar.getPaddingTop() + (i + 0.5f) * step + t;
-            float d = (ci - rawY) / step;
+            float d = i - sel;
             float w = (float) Math.exp(-(d * d) / (2f * sigma * sigma));
+            View c = alphabetBar.getChildAt(i);
             c.setTranslationX(-pull * w);
-            float sc = 1f + 0.35f * w;
-            c.setScaleX(sc);
-            c.setScaleY(sc);
+            c.setScaleX(1f);
+            c.setScaleY(1f);
         }
+        alphaPull = pull;
     }
+
+    private float alphaPull;
 
     private void updateAlphaBubble(String key, float rawX, float rawY) {
         if (alphaBubble == null) {
             alphaBubble = new TextView(this);
             alphaBubble.setGravity(Gravity.CENTER);
-            alphaBubble.setTextSize(30);
-            alphaBubble.setTextColor(0xFFFFFFFF);
+            alphaBubble.setTextSize(28);
+            alphaBubble.setTextColor(0xFFB0B0B0);
             GradientDrawable g = new GradientDrawable();
             g.setShape(GradientDrawable.OVAL);
-            g.setColor(0xDD1E1E1E);
+            g.setColor(0xEE1E1E1E);
             alphaBubble.setBackground(g);
             alphaBubble.setAlpha(0f);
-            rootFrame.addView(alphaBubble, new FrameLayout.LayoutParams(dp(58), dp(58)));
+            rootFrame.addView(alphaBubble, new FrameLayout.LayoutParams(dp(44), dp(44)));
         }
         alphaBubble.bringToFront();
-        alphaBubble.setText(STAR.equals(key) ? "\u2605" : key);
+        alphaBubble.setText(STAR.equals(key) ? "\u2606" : key);
         int[] rl = new int[2];
         rootFrame.getLocationOnScreen(rl);
-        float screenW = getResources().getDisplayMetrics().widthPixels;
-        float cx = Math.max(rawX - dp(30), screenW / 2f + dp(36));
-        alphaBubble.setTranslationX(cx - rl[0] - dp(29));
-        alphaBubble.setTranslationY(rawY - rl[1] - dp(29));
+        float screenH = getResources().getDisplayMetrics().heightPixels;
+        float cx = alphaCenterX - alphaPull - dp(36);
+        float cy = Math.max(dp(30), Math.min(screenH - dp(30), rawY));
+        alphaBubble.setTranslationX(cx - rl[0] - dp(22));
+        alphaBubble.setTranslationY(cy - rl[1] - dp(22));
         if (alphaBubble.getAlpha() < 1f) alphaBubble.setAlpha(1f);
     }
 
