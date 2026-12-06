@@ -10,7 +10,8 @@ import android.graphics.drawable.Drawable;
 
 /** Chhoto line-icon haru (24x24 ko box ma, stroke style): pencil, folder, hourglass, music, popup. */
 final class Glyphs extends Drawable {
-    static final int PENCIL = 0, FOLDER = 1, HOURGLASS = 2, MUSIC = 3, POPUP = 4;
+    static final int PENCIL = 0, FOLDER = 1, HOURGLASS = 2, MUSIC = 3, POPUP = 4,
+        STAR = 5, CHECKCIRCLE = 6, SORT = 7;
 
     private final int kind;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -86,6 +87,37 @@ final class Glyphs extends Drawable {
                 path.lineTo(9.6f, 5.5f);
                 path.lineTo(19.6f, 3.5f);
                 path.lineTo(19.6f, 16f);
+                c.drawPath(path, p);
+                break;
+            case STAR:
+                for (int i = 0; i < 10; i++) {
+                    double ang = -Math.PI / 2 + i * Math.PI / 5;
+                    float r = (i % 2 == 0) ? 9.6f : 4.2f;
+                    float x = 12f + (float) Math.cos(ang) * r;
+                    float y = 12.8f + (float) Math.sin(ang) * r;
+                    if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+                }
+                path.close();
+                c.drawPath(path, p);
+                break;
+            case CHECKCIRCLE:
+                c.drawCircle(12f, 12f, 9f, p);
+                path.moveTo(7.6f, 12.4f);
+                path.lineTo(10.6f, 15.4f);
+                path.lineTo(16.6f, 9f);
+                c.drawPath(path, p);
+                break;
+            case SORT:
+                c.drawLine(8f, 19f, 8f, 5f, p);
+                path.moveTo(4.5f, 8.5f);
+                path.lineTo(8f, 5f);
+                path.lineTo(11.5f, 8.5f);
+                c.drawPath(path, p);
+                path.reset();
+                c.drawLine(16f, 5f, 16f, 19f, p);
+                path.moveTo(12.5f, 15.5f);
+                path.lineTo(16f, 19f);
+                path.lineTo(19.5f, 15.5f);
                 c.drawPath(path, p);
                 break;
             default: // POPUP

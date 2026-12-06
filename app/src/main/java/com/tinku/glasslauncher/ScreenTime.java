@@ -62,6 +62,50 @@ final class ScreenTime {
         }
     }
 
+    /** Pichhillo 7 din ma har app ko total usage (ms). Access chhaina bhane null. */
+    static Map<String, Long> weekTotals(Context c) {
+        if (!hasAccess(c)) return null;
+        Map<String, Long> out = new java.util.HashMap<String, Long>();
+        try {
+            UsageStatsManager usm = (UsageStatsManager) c.getSystemService(Context.USAGE_STATS_SERVICE);
+            long now = System.currentTimeMillis();
+            Map<String, UsageStats> m = usm.queryAndAggregateUsageStats(now - 7L * 24L * 3600L * 1000L, now);
+            if (m != null) {
+                for (Map.Entry<String, UsageStats> e : m.entrySet()) {
+                    out.put(e.getKey(), e.getValue().getTotalTimeInForeground());
+                }
+            }
+        } catch (Exception e) {
+            return null;
+        }
+        return out;
+    }
+
+    /** "Usage access" allow garne sheet. */
+    static void accessSheet(final Activity a, Runnable back) {
+        LinearLayout b = AppMenu.box(a);
+        b.addView(AppMenu.heading(a, "Usage access"));
+        TextView msg = AppMenu.text(a,
+            "Screen time ra \"Sort by usage\" ko lagi Android ko \"Usage access\" permission chahincha. "
+                + "Tinku Glass Launcher lai Allow garnus.", 17, AppMenu.TXT);
+        msg.setPadding(0, AppMenu.dp(a, 4), 0, AppMenu.dp(a, 8));
+        b.addView(msg);
+        final SheetDialog[] dd = new SheetDialog[1];
+        b.addView(AppMenu.pillButton(a, "Allow usage access", new Runnable() {
+            @Override
+            public void run() {
+                dd[0].dismiss();
+                try {
+                    a.startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+                } catch (Exception e) {
+                    // yo phone ma yo page chhaina
+                }
+            }
+        }), AppMenu.pillParams(a));
+        dd[0] = new SheetDialog(a, b, 1f, back, false);
+        dd[0].open();
+    }
+
     static long today(Context c, String pkg) {
         long[] w = week(c, pkg);
         return w[6];

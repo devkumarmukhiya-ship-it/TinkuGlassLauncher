@@ -2435,6 +2435,86 @@ public class MainActivity extends Activity {
         prefs.edit().putStringSet("favs", favs).apply();
     }
 
+    /** Favourites ko order (package naam, comma le chhutyayeko). */
+    private List<String> favOrderPrefs() {
+        List<String> out = new ArrayList<String>();
+        String raw = prefs.getString("favorder", "");
+        if (raw.length() > 0) {
+            for (String p : raw.split(",")) {
+                if (p.length() > 0 && !out.contains(p)) out.add(p);
+            }
+        }
+        return out;
+    }
+
+    /** Favourite app haru, user ले milayeko order ma (order nabhayeko app pachhadi, A-Z). */
+    private List<ResolveInfo> orderedFavApps() {
+        Set<String> favs = getFavorites();
+        List<String> order = favOrderPrefs();
+        List<ResolveInfo> out = new ArrayList<ResolveInfo>();
+        Set<String> used = new HashSet<String>();
+        for (String pkgName : order) {
+            if (!favs.contains(pkgName)) continue;
+            for (int i = 0; i < installedApps.size(); i++) {
+                ResolveInfo r = installedApps.get(i);
+                if (r.activityInfo.packageName.equals(pkgName)) {
+                    out.add(r);
+                    used.add(pkgName);
+                    break;
+                }
+            }
+        }
+        for (int i = 0; i < installedApps.size(); i++) {
+            ResolveInfo r = installedApps.get(i);
+            String pkgName = r.activityInfo.packageName;
+            if (favs.contains(pkgName) && !used.contains(pkgName)) out.add(r);
+        }
+        return out;
+    }
+
+    /** "Your Favourites" page kholne. */
+    private void showFavEditor() {
+        FavEditor.show(this, new FavEditor.Host() {
+            @Override
+            public List<ResolveInfo> allApps() {
+                return new ArrayList<ResolveInfo>(installedApps);
+            }
+
+            @Override
+            public List<String> currentOrder() {
+                List<String> out = new ArrayList<String>();
+                for (ResolveInfo r : orderedFavApps()) {
+                    String pkgName = r.activityInfo.packageName;
+                    if (!out.contains(pkgName)) out.add(pkgName);
+                }
+                return out;
+            }
+
+            @Override
+            public void save(List<String> order) {
+                Set<String> old = getFavorites();
+                Set<String> now = new HashSet<String>(order);
+                // Hide gareko (list ma nadekhine) favourite app lai nahatau
+                Set<String> visible = new HashSet<String>();
+                for (int i = 0; i < installedApps.size(); i++) {
+                    visible.add(installedApps.get(i).activityInfo.packageName);
+                }
+                for (String pkgName : old) {
+                    if (!visible.contains(pkgName)) now.add(pkgName);
+                }
+                SharedPreferences.Editor ed = prefs.edit();
+                for (String pkgName : old) {
+                    if (!now.contains(pkgName)) ed.remove("fpx:" + pkgName).remove("fpy:" + pkgName);
+                }
+                ed.putStringSet("favs", now);
+                ed.putString("favorder", TextUtils.join(",", order));
+                ed.apply();
+                refreshFavorites();
+                refreshDrawerKeepScroll();
+            }
+        });
+    }
+
     private Set<String> getHidden() {
         return new HashSet<String>(prefs.getStringSet("hidden", new HashSet<String>()));
     }
@@ -3186,8 +3266,9 @@ public class MainActivity extends Activity {
         final int iconPx = Math.min(dp(52), (int) (cellW * 0.52f));
         Set<String> favs = getFavorites();
         boolean left = isFavLeft();
-        for (int i = 0; i < installedApps.size(); i++) {
-            final ResolveInfo info = installedApps.get(i);
+        List<ResolveInfo> favOrdered = orderedFavApps();
+        for (int i = 0; i < favOrdered.size(); i++) {
+            final ResolveInfo info = favOrdered.get(i);
             final String pkg = info.activityInfo.packageName;
             if (!favs.contains(pkg)) continue;
 
@@ -3370,7 +3451,11 @@ public class MainActivity extends Activity {
         List<AppMenu.Row> bottom = new ArrayList<AppMenu.Row>();
         List<AppMenu.Row> more = new ArrayList<AppMenu.Row>();
 
-        top.add(new AppMenu.Row(isFav ? "Remove from Favorites" : "Add to Favorites", null,
+        if (homeRow != null) {
+            // Home ko favourite ma long-press: pura "Your Favourites" page kholne
+            top.add(new AppMenu.Row("Edit Favourites", null, android.R.drawable.btn_star_big_off,
+                () -> showFavEditor()));
+        } else top.add(new AppMenu.Row(isFav ? "Remove from Favorites" : "Add to Favorites", null,
             isFav ? android.R.drawable.btn_star_big_on : android.R.drawable.btn_star_big_off,
             () -> {
                 Set<String> favs = getFavorites();
@@ -3546,8 +3631,8 @@ public class MainActivity extends Activity {
                 groups.put(k, g);
             }
             g.add(info);
-            if (favs.contains(info.activityInfo.packageName)) favApps.add(info);
         }
+        favApps.addAll(orderedFavApps());
 
         drawerRows.clear();
         sectionPos.clear();
@@ -3592,22 +3677,115 @@ public class MainActivity extends Activity {
         listViewLetter.setSelectionFromTop(first, top);
     }
 
+    private TextView alphaBubble;
+    private float alphaOrigTop;
+    private float alphaDownRawY;
+    private boolean alphaActive;
+
+    /**
+     * Alphabet bar: thichera left tira tanda letter haru kamaan jastai (curve) banchhan,
+     * mathi/tala tanda bar pani sarchha, ani chhadepachhi aafai pahilako thau ma pharkancha.
+     */
     private void setupAlphabetTouch() {
+        alphabetBar.setClipChildren(false);
+        alphabetBar.setClipToPadding(false);
+        if (alphabetBar.getParent() instanceof ViewGroup) {
+            ((ViewGroup) alphabetBar.getParent()).setClipChildren(false);
+        }
         alphabetBar.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent event) {
-                int action = event.getAction();
+                int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    alphabetBar.animate().cancel();
+                    for (int i = 0; i < alphabetBar.getChildCount(); i++) {
+                        alphabetBar.getChildAt(i).animate().cancel();
+                    }
+                    int[] loc = new int[2];
+                    v.getLocationOnScreen(loc);
+                    alphaOrigTop = loc[1] - v.getTranslationY();
+                    alphaDownRawY = event.getRawY();
+                    alphaActive = true;
+                }
+                if (!alphaActive) return true;
                 if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
                     if (keys.isEmpty()) return true;
-                    float y = event.getY() - v.getPaddingTop();
+                    float y = event.getRawY() - alphaOrigTop - v.getPaddingTop();
                     int index = (int) (y / dp(ROW_DP));
                     if (index < 0) index = 0;
                     if (index >= keys.size()) index = keys.size() - 1;
                     showKey(keys.get(index));
+                    applyAlphaCurve(event.getRawX(), event.getRawY());
+                    updateAlphaBubble(keys.get(index), event.getRawX(), event.getRawY());
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    alphaActive = false;
+                    resetAlphaCurve();
                 }
                 return true;
             }
         });
+    }
+
+    private void applyAlphaCurve(float rawX, float rawY) {
+        int n = alphabetBar.getChildCount();
+        float step = dp(ROW_DP);
+        int[] loc = new int[2];
+        alphabetBar.getLocationOnScreen(loc);
+        float barCenterX = loc[0] + alphabetBar.getWidth() / 2f;
+        float pull = Math.max(0f, Math.min(barCenterX - rawX, dp(180))) * 0.75f;
+
+        // Bar pani finger sanga mathi/tala sarchha (screen bhitra matra)
+        float barH = alphabetBar.getHeight();
+        float screenH = getResources().getDisplayMetrics().heightPixels;
+        float t = 0.5f * (rawY - alphaDownRawY);
+        t = Math.max(dp(40) - alphaOrigTop, Math.min(screenH - dp(30) - (alphaOrigTop + barH), t));
+        alphabetBar.setTranslationY(t);
+
+        float sigma = 5.2f;
+        for (int i = 0; i < n; i++) {
+            View c = alphabetBar.getChildAt(i);
+            float ci = alphaOrigTop + alphabetBar.getPaddingTop() + (i + 0.5f) * step + t;
+            float d = (ci - rawY) / step;
+            float w = (float) Math.exp(-(d * d) / (2f * sigma * sigma));
+            c.setTranslationX(-pull * w);
+            float sc = 1f + 0.35f * w;
+            c.setScaleX(sc);
+            c.setScaleY(sc);
+        }
+    }
+
+    private void updateAlphaBubble(String key, float rawX, float rawY) {
+        if (alphaBubble == null) {
+            alphaBubble = new TextView(this);
+            alphaBubble.setGravity(Gravity.CENTER);
+            alphaBubble.setTextSize(30);
+            alphaBubble.setTextColor(0xFFFFFFFF);
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            g.setColor(0xDD1E1E1E);
+            alphaBubble.setBackground(g);
+            alphaBubble.setAlpha(0f);
+            rootFrame.addView(alphaBubble, new FrameLayout.LayoutParams(dp(58), dp(58)));
+        }
+        alphaBubble.bringToFront();
+        alphaBubble.setText(STAR.equals(key) ? "\u2605" : key);
+        int[] rl = new int[2];
+        rootFrame.getLocationOnScreen(rl);
+        float screenW = getResources().getDisplayMetrics().widthPixels;
+        float cx = Math.max(rawX - dp(30), screenW / 2f + dp(36));
+        alphaBubble.setTranslationX(cx - rl[0] - dp(29));
+        alphaBubble.setTranslationY(rawY - rl[1] - dp(29));
+        if (alphaBubble.getAlpha() < 1f) alphaBubble.setAlpha(1f);
+    }
+
+    private void resetAlphaCurve() {
+        android.view.animation.Interpolator spring = new android.view.animation.OvershootInterpolator(1.1f);
+        alphabetBar.animate().translationY(0f).setDuration(380).setInterpolator(spring).start();
+        for (int i = 0; i < alphabetBar.getChildCount(); i++) {
+            alphabetBar.getChildAt(i).animate().translationX(0f).scaleX(1f).scaleY(1f)
+                .setDuration(380).setInterpolator(spring).start();
+        }
+        if (alphaBubble != null) alphaBubble.animate().alpha(0f).setDuration(180).start();
     }
 
     private void showKey(String key) {
