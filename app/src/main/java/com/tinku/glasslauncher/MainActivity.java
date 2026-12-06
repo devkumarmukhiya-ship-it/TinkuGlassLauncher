@@ -3677,31 +3677,25 @@ public class MainActivity extends Activity {
         listViewLetter.setSelectionFromTop(first, top);
     }
 
-    private TextView alphaBubble;
+    private AlphaOverlay alphaOverlay;
     private float alphaOrigTop;
     private float alphaDownRawY;
     private float alphaCenterX;
     private boolean alphaActive;
 
     /**
-     * Alphabet bar: thichera left tira tanda letter haru kamaan jastai (curve) banchhan,
-     * mathi/tala tanda bar pani sarchha, ani chhadepachhi aafai pahilako thau ma pharkancha.
+     * Alphabet bar: aafai chhipeko rahancha. Tyo thau ma thichda letter haru (drawer ko mathi)
+     * dekhinchhan, thichdai alik bahir niskinchhan, finger left tira tanda pura screen ma
+     * finger sanga janchhan. Chhadepachhi pharkera aafai lukchhan.
      */
     private void setupAlphabetTouch() {
-        alphabetBar.setClipChildren(false);
-        alphabetBar.setClipToPadding(false);
-        if (alphabetBar.getParent() instanceof ViewGroup) {
-            ((ViewGroup) alphabetBar.getParent()).setClipChildren(false);
-        }
+        alphaOverlay = new AlphaOverlay(this);
+        alphabetBar.setAlpha(0f);
         alphabetBar.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent event) {
                 int action = event.getActionMasked();
                 if (action == MotionEvent.ACTION_DOWN) {
-                    alphabetBar.animate().cancel();
-                    for (int i = 0; i < alphabetBar.getChildCount(); i++) {
-                        alphabetBar.getChildAt(i).animate().cancel();
-                    }
                     int[] loc = new int[2];
                     v.getLocationOnScreen(loc);
                     alphaOrigTop = loc[1] - v.getTranslationY();
@@ -3717,11 +3711,10 @@ public class MainActivity extends Activity {
                     if (index < 0) index = 0;
                     if (index >= keys.size()) index = keys.size() - 1;
                     showKey(keys.get(index));
-                    applyAlphaCurve(event.getRawX(), event.getRawY());
-                    updateAlphaBubble(keys.get(index), event.getRawX(), event.getRawY());
+                    updateAlphaOverlay(event.getRawX(), event.getRawY(), keys.get(index));
                 } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                     alphaActive = false;
-                    resetAlphaCurve();
+                    alphaOverlay.end();
                 }
                 return true;
             }
@@ -3733,9 +3726,10 @@ public class MainActivity extends Activity {
      * finger sanga janchha. Finger bar bhanda mathi/tala gayo bhane bar pani sarchha.
      * Chuneko letter finger ko thau ma hunchha, aru letter haru kamaan (gaussian curve) ma.
      */
-    private void applyAlphaCurve(float rawX, float rawY) {
+    private void updateAlphaOverlay(float rawX, float rawY, String key) {
         int n = alphabetBar.getChildCount();
         if (n == 0) return;
+        if (!alphaOverlay.isActive()) alphaOverlay.begin(alphabetBar);
         float density = getResources().getDisplayMetrics().density;
         float step = dp(ROW_DP);
         float topEff = alphaOrigTop + alphabetBar.getPaddingTop();
@@ -3745,64 +3739,18 @@ public class MainActivity extends Activity {
         float t = 0f;
         if (rawY < topEff) t = rawY - topEff;
         else if (rawY > bottomEff) t = rawY - bottomEff;
-        alphabetBar.setTranslationY(t);
 
         // kun letter finger ko tala chha (continuous)
         float sel = (rawY - t - topEff) / step - 0.5f;
         sel = Math.max(0f, Math.min(n - 1f, sel));
 
         // bahira niskane duri: kam se kam 96dp, finger tira tanyo bhane tyo anusar
-        float minPull = dp(96);
-        float pull = Math.max(minPull, alphaCenterX - rawX - dp(36));
+        float pull = Math.max(dp(96), alphaCenterX - rawX - dp(36));
         pull = Math.min(pull, alphaCenterX - dp(48));
         float sigma = 2.8f + 0.016f * (pull / density);
 
-        for (int i = 0; i < n; i++) {
-            float d = i - sel;
-            float w = (float) Math.exp(-(d * d) / (2f * sigma * sigma));
-            View c = alphabetBar.getChildAt(i);
-            c.setTranslationX(-pull * w);
-            c.setScaleX(1f);
-            c.setScaleY(1f);
-        }
-        alphaPull = pull;
-    }
-
-    private float alphaPull;
-
-    private void updateAlphaBubble(String key, float rawX, float rawY) {
-        if (alphaBubble == null) {
-            alphaBubble = new TextView(this);
-            alphaBubble.setGravity(Gravity.CENTER);
-            alphaBubble.setTextSize(28);
-            alphaBubble.setTextColor(0xFFB0B0B0);
-            GradientDrawable g = new GradientDrawable();
-            g.setShape(GradientDrawable.OVAL);
-            g.setColor(0xEE1E1E1E);
-            alphaBubble.setBackground(g);
-            alphaBubble.setAlpha(0f);
-            rootFrame.addView(alphaBubble, new FrameLayout.LayoutParams(dp(44), dp(44)));
-        }
-        alphaBubble.bringToFront();
-        alphaBubble.setText(STAR.equals(key) ? "\u2606" : key);
-        int[] rl = new int[2];
-        rootFrame.getLocationOnScreen(rl);
-        float screenH = getResources().getDisplayMetrics().heightPixels;
-        float cx = alphaCenterX - alphaPull - dp(36);
-        float cy = Math.max(dp(30), Math.min(screenH - dp(30), rawY));
-        alphaBubble.setTranslationX(cx - rl[0] - dp(22));
-        alphaBubble.setTranslationY(cy - rl[1] - dp(22));
-        if (alphaBubble.getAlpha() < 1f) alphaBubble.setAlpha(1f);
-    }
-
-    private void resetAlphaCurve() {
-        android.view.animation.Interpolator spring = new android.view.animation.OvershootInterpolator(1.1f);
-        alphabetBar.animate().translationY(0f).setDuration(380).setInterpolator(spring).start();
-        for (int i = 0; i < alphabetBar.getChildCount(); i++) {
-            alphabetBar.getChildAt(i).animate().translationX(0f).scaleX(1f).scaleY(1f)
-                .setDuration(380).setInterpolator(spring).start();
-        }
-        if (alphaBubble != null) alphaBubble.animate().alpha(0f).setDuration(180).start();
+        String label = STAR.equals(key) ? "\u2606" : key;
+        alphaOverlay.update(alphaCenterX, topEff, step, pull, sigma, sel, t, rawY, label);
     }
 
     private void showKey(String key) {
