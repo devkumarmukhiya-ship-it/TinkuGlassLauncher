@@ -397,13 +397,18 @@ final class FavEditor {
 
     /** Checkbox: khali square ya seto bharieko square ma tick. */
     static final class CheckBoxView extends View {
-        private final boolean on;
+        private boolean on;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path tick = new Path();
 
         CheckBoxView(Activity a, boolean on) {
             super(a);
             this.on = on;
+        }
+
+        void set(boolean v) {
+            on = v;
+            invalidate();
         }
 
         @Override

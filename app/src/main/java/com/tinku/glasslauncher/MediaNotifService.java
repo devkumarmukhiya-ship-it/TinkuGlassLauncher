@@ -47,6 +47,26 @@ public class MediaNotifService extends NotificationListenerService {
         }
     }
 
+    /** Yo package ko active notification haru (group summary bahek). Access chhaina bhane null. */
+    static java.util.List<StatusBarNotification> activeFor(String pkg) {
+        MediaNotifService s = inst;
+        if (s == null || pkg == null) return null;
+        java.util.List<StatusBarNotification> out = new java.util.ArrayList<StatusBarNotification>();
+        try {
+            StatusBarNotification[] all = s.getActiveNotifications();
+            if (all == null) return out;
+            for (StatusBarNotification sbn : all) {
+                if (!pkg.equals(sbn.getPackageName())) continue;
+                Notification n = sbn.getNotification();
+                if (n == null || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) continue;
+                out.add(sbn);
+            }
+        } catch (Exception e) {
+            return null;
+        }
+        return out;
+    }
+
     /** Yo package ko notification ma bhayeko album art (thulo icon), chhaina bhane null */
     static Bitmap largeIconFor(Context ctx, String pkg) {
         MediaNotifService s = inst;

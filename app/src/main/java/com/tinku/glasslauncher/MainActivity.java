@@ -164,33 +164,24 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
-        final GestureDetector swipeRight = new GestureDetector(this,
-            new GestureDetector.SimpleOnGestureListener() {
-                @Override
-                public boolean onFling(MotionEvent e1, MotionEvent e2, float vx, float vy) {
-                    if (e1 == null || e2 == null) return false;
-                    float dx = e2.getX() - e1.getX();
-                    float dy = e2.getY() - e1.getY();
-                    if (dx > dp(70) && Math.abs(dx) > 2 * Math.abs(dy) && vx > 600) {
-                        int pos = listViewLetter.pointToPosition((int) e1.getX(), (int) e1.getY());
-                        if (pos >= 0 && pos < drawerRows.size()) {
-                            ResolveInfo app = drawerRows.get(pos).app;
-                            if (app != null) {
-                                AppPopup.show(MainActivity.this, app, labelOf(app));
-                                return true;
-                            }
-                        }
-                    }
-                    return false;
-                }
-            });
-        listViewLetter.setOnTouchListener(new View.OnTouchListener() {
+        // Drawer ko app ma left -> right swipe: pop-up card
+        listViewLetter.setOnTouchListener(new SwipeDetector(this, new SwipeDetector.Callback() {
             @Override
-            public boolean onTouch(View v, MotionEvent ev) {
-                swipeRight.onTouchEvent(ev);
-                return false;
+            public void onSwipe(View v, float downX, float downY) {
+                int pos = listViewLetter.pointToPosition((int) downX, (int) downY);
+                if (pos < 0 || pos >= drawerRows.size()) return;
+                ResolveInfo app = drawerRows.get(pos).app;
+                if (app == null) return;
+                View rowView = listViewLetter.getChildAt(pos - listViewLetter.getFirstVisiblePosition());
+                float cy = downY;
+                if (rowView != null) {
+                    int[] l = new int[2];
+                    rowView.getLocationOnScreen(l);
+                    cy = l[1] + rowView.getHeight() / 2f;
+                }
+                AppPopup.show(MainActivity.this, app, labelOf(app), cy);
             }
-        });
+        }));
         letterOverlay.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -3330,6 +3321,15 @@ public class MainActivity extends Activity {
                     return true;
                 }
             });
+            // Home ko favourite ma left -> right swipe: pop-up card
+            row.setOnTouchListener(new SwipeDetector(this, new SwipeDetector.Callback() {
+                @Override
+                public void onSwipe(View v, float downX, float downY) {
+                    int[] l = new int[2];
+                    row.getLocationOnScreen(l);
+                    AppPopup.show(MainActivity.this, info, labelOf(info), l[1] + row.getHeight() / 2f);
+                }
+            }));
             if (!line && hasFavPos(pkg)) {
                 addFloatingFav(row, pkg);
             } else if (horiz) {
