@@ -11,6 +11,17 @@ import android.os.*;
 public class PlayService extends Service {
     static PlayService live;
     static Uri uri;
+    /** Sleep timer: yo samay (elapsedRealtime) ma banda; 0 = off */
+    static long sleepAt;
+    private final Handler timer = new Handler(Looper.getMainLooper());
+    private final Runnable sleepCheck = new Runnable() {
+        public void run() {
+            if (sleepAt > 0 && SystemClock.elapsedRealtime() >= sleepAt) {
+                sleepAt = 0;
+                stopSelf();
+            } else timer.postDelayed(this, 1000);
+        }
+    };
     private MediaPlayer mp;
     private MediaSession session;
     private AudioManager am;
@@ -28,6 +39,7 @@ public class PlayService extends Service {
 
     @Override public void onCreate() {
         live = this;
+        timer.post(sleepCheck);
         am = (AudioManager) getSystemService(AUDIO_SERVICE);
         session = new MediaSession(this, "TinkuPlay");
         session.setCallback(new MediaSession.Callback() {
@@ -119,6 +131,7 @@ public class PlayService extends Service {
 
     @Override public void onDestroy() {
         live = null;
+        timer.removeCallbacksAndMessages(null);
         ready = false;
         if (mp != null) mp.release();
         am.abandonAudioFocus(focus);

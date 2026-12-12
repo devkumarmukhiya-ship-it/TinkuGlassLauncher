@@ -48,6 +48,12 @@ public class PlayerActivity extends Activity {
                     subs.setText(now);
                 }
             }
+            if (PlayService.sleepAt > 0 && PlayService.live == null
+                    && SystemClock.elapsedRealtime() >= PlayService.sleepAt) {
+                PlayService.sleepAt = 0;
+                video.pause();
+                wasPlaying = false;
+            }
             h.postDelayed(this, 250);
         }
     };
@@ -86,6 +92,7 @@ public class PlayerActivity extends Activity {
         LinearLayout n = line();
         n.addView(icon("headphones", 40, v -> { if (background()) finish(); }));
         n.addView(icon("folder", 40, v -> pick("video/*", 2)));
+        n.addView(icon("sleep", 40, v -> sleepMenu()));
         n.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         n.addView(flat("‹ Prev", v -> skip(-1)));
         n.addView(flat("Next ›", v -> skip(1)));
@@ -346,6 +353,18 @@ public class PlayerActivity extends Activity {
         else loadSubtitle(d.getData());
     }
 
+    private void sleepMenu() {
+        final int[] min = {10, 15, 30, 45, 60, 0};
+        String title = "Sleep timer";
+        if (PlayService.sleepAt > 0)
+            title += " (" + ((PlayService.sleepAt - SystemClock.elapsedRealtime()) / 60000 + 1) + " min बाँकी)";
+        new AlertDialog.Builder(this).setTitle(title)
+            .setItems(new String[]{"10 min", "15 min", "30 min", "45 min", "60 min", "बन्द गर्ने"}, (d, w) -> {
+                PlayService.sleepAt = min[w] == 0 ? 0 : SystemClock.elapsedRealtime() + min[w] * 60000L;
+                toast(min[w] == 0 ? "Sleep timer बन्द" : min[w] + " min पछि बन्द हुन्छ");
+            }).show();
+    }
+
     private void subtitleMenu() {
         new AlertDialog.Builder(this).setTitle("Subtitle")
             .setItems(new String[]{"Subtitle file छान्ने (.srt / .vtt)", "Video भित्रको track", "बन्द गर्ने"},
@@ -473,6 +492,7 @@ public class PlayerActivity extends Activity {
             case "exitfull": return R.drawable.tp_exitfull;
             case "headphones": return R.drawable.tp_headphones;
             case "folder": return R.drawable.tp_folder;
+            case "sleep": return R.drawable.tp_sleep;
             case "rotate": return R.drawable.tp_rotate;
             default: return R.drawable.tp_pause;
         }
