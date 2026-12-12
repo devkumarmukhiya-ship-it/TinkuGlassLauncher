@@ -26,6 +26,8 @@ public class PlayerActivity extends Activity {
     private AudioManager am;
     private Uri uri;
     private final ArrayList<Uri> list = new ArrayList<Uri>();
+    /** "Play Next" queue: current video pachhi yehi order ma bajchha */
+    private final ArrayList<Uri> next = new ArrayList<Uri>();
     private final float[] speeds = {1f, 1.25f, 1.5f, 2f, 0.5f};
     private int sp = 0, pos = 0;
     private boolean fill = false, picking, wasPlaying;
@@ -94,6 +96,7 @@ public class PlayerActivity extends Activity {
         n.addView(icon("folder", 40, v -> pick("video/*", 2)));
         n.addView(icon("sleep", 40, v -> sleepMenu()));
         n.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        n.addView(flat("+ Play Next", v -> playNextMenu()));
         n.addView(flat("‹ Prev", v -> skip(-1)));
         n.addView(flat("Next ›", v -> skip(1)));
         top.addView(n);
@@ -155,6 +158,7 @@ public class PlayerActivity extends Activity {
             video.start();
             if (sp != 0) applySpeed();
             m.setOnTimedTextListener((x, tt) -> subs.setText(tt == null ? "" : tt.getText()));
+            autoSubtitle(-1);
         });
         video.setOnCompletionListener(m -> skip(1));
 
@@ -218,6 +222,12 @@ public class PlayerActivity extends Activity {
 
     /** Phone ka sabai video (naya pahile) bata aghillo/pachhillo */
     private void skip(int step) {
+        if (step > 0 && !next.isEmpty()) {
+            pos = 0;
+            Uri q = next.remove(0);
+            play(q);
+            return;
+        }
         if (list.isEmpty()) {
             Uri base = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
             try (Cursor c = getContentResolver().query(base, new String[]{"_id"}, null, null,
@@ -258,14 +268,99 @@ public class PlayerActivity extends Activity {
             MediaPlayer.TrackInfo[] all = mp.getTrackInfo();
             for (int i = 0; i < all.length; i++) if (all[i].getTrackType() == type) {
                 ids.add(i);
-                names.add(label + " " + ids.size() + " (" + all[i].getLanguage() + ")");
+                names.add(label + " " + ids.size() + " (" + langName(all[i].getLanguage()) + ")");
             }
         } catch (Exception e) { /* track info chhaina */ }
         if (ids.isEmpty()) { toast(label + " track chhaina"); return; }
         new AlertDialog.Builder(this).setTitle(label)
             .setItems(names.toArray(new String[0]), (d, w) -> {
-                try { mp.selectTrack(ids.get(w)); } catch (Exception e) { toast("Milena"); }
+                try {
+                    mp.selectTrack(ids.get(w));
+                    if (type == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO) autoSubtitle(ids.get(w));
+                } catch (Exception e) { toast("Milena"); }
             }).show();
+    }
+
+    // ===== Play Next =====
+    private void playNextMenu() {
+        final ArrayList<Uri> vids = new ArrayList<Uri>();
+        final ArrayList<String> names = new ArrayList<String>();
+        Uri base = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+        try (Cursor c = getContentResolver().query(base,
+                new String[]{"_id", MediaStore.Video.Media.DISPLAY_NAME}, null, null, "date_added DESC")) {
+            while (c != null && c.moveToNext() && vids.size() < 300) {
+                vids.add(ContentUris.withAppendedId(base, c.getLong(0)));
+                names.add(c.getString(1));
+            }
+        } catch (Exception e) { /* permission chhaina */ }
+        String[] items = new String[names.size() + 1];
+        items[0] = "📁 File छान्ने…";
+        for (int i = 0; i < names.size(); i++) items[i + 1] = names.get(i);
+        String head = "Play Next" + (next.isEmpty() ? "" : " (queue: " + next.size() + ")");
+        new AlertDialog.Builder(this).setTitle(head)
+            .setItems(items, (d, w) -> {
+                if (w == 0) pick("video/*", 4);
+                else queueNext(vids.get(w - 1));
+            })
+            .setNeutralButton(next.isEmpty() ? null : "Queue खाली", (d, w) -> {
+                next.clear();
+                toast("Queue खाली भयो");
+            })
+            .setNegativeButton("बन्द", null).show();
+    }
+
+    /** Hal ko video pachhi sidhai bajne: pahile thapeko pahile, tyas pachhi naya (queue order) */
+    private void queueNext(Uri u) {
+        next.add(u);
+        toast("अर्को बज्छ: " + name(u) + (next.size() > 1 ? " (#" + next.size() + ")" : ""));
+    }
+
+    // ===== Subtitle: audio ko bhasha anusar =====
+    /** hin/hi/hindi -> hi, eng/en -> en, nep/npi/ne -> ne */
+    private String lang(String l) {
+        if (l == null) return "";
+        l = l.trim().toLowerCase(Locale.US);
+        if (l.startsWith("hin") || l.equals("hi")) return "hi";
+        if (l.startsWith("eng") || l.equals("en") || l.startsWith("en-") || l.startsWith("en_")) return "en";
+        if (l.startsWith("nep") || l.startsWith("npi") || l.equals("ne")) return "ne";
+        return l.length() > 2 ? l.substring(0, 2) : l;
+    }
+
+    private String langName(String l) {
+        String c = lang(l);
+        if (c.isEmpty() || c.equals("un") || c.equals("und")) return "unknown";
+        if (c.equals("hi")) return "हिन्दी";
+        if (c.equals("en")) return "English";
+        if (c.equals("ne")) return "नेपाली";
+        return l;
+    }
+
+    /** Audio track ko bhasha jun cha, tyahi bhasha ko subtitle track (hindi->hindi, english->english, nepali->nepali) */
+    private void autoSubtitle(int audioIdx) {
+        if (mp == null || !cueTime.isEmpty()) return;
+        try {
+            MediaPlayer.TrackInfo[] all = mp.getTrackInfo();
+            if (audioIdx < 0) {
+                audioIdx = mp.getSelectedTrack(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO);
+                if (audioIdx < 0) {
+                    for (int i = 0; i < all.length && audioIdx < 0; i++)
+                        if (all[i].getTrackType() == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO) audioIdx = i;
+                }
+            }
+            if (audioIdx < 0 || audioIdx >= all.length) return;
+            String want = lang(all[audioIdx].getLanguage());
+            if (want.isEmpty() || want.equals("un")) return;
+            for (int i = 0; i < all.length; i++) {
+                if (all[i].getTrackType() != MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT
+                        && all[i].getTrackType() != MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_SUBTITLE) continue;
+                if (lang(all[i].getLanguage()).equals(want)) {
+                    mp.selectTrack(i);
+                    subs.setVisibility(View.VISIBLE);
+                    toast("Subtitle: " + langName(all[i].getLanguage()));
+                    return;
+                }
+            }
+        } catch (Exception e) { /* track info chhaina */ }
     }
 
     private void controls(boolean on) {
@@ -350,6 +445,7 @@ public class PlayerActivity extends Activity {
     @Override protected void onActivityResult(int code, int result, Intent d) {
         if (result != RESULT_OK || d == null || d.getData() == null) return;
         if (code == 2) { pos = 0; play(d.getData()); }
+        else if (code == 4) queueNext(d.getData());
         else loadSubtitle(d.getData());
     }
 
