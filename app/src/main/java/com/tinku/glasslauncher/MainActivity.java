@@ -143,6 +143,7 @@ public class MainActivity extends Activity {
 
         textLetter.setVisibility(View.GONE);
         drawerAdapter = new DrawerAdapter(this, drawerRows);
+        MediaNotifService.listHook = () -> drawerAdapter.notifyDataSetChanged();
         listViewLetter.setAdapter(drawerAdapter);
         listViewLetter.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override
@@ -2682,25 +2683,45 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void showClockSize() {
+        android.widget.SeekBar sb = new android.widget.SeekBar(this);
+        sb.setMax(100); // 50% dekhi 150%
+        sb.setProgress(Math.round(prefs.getFloat("home_clock_scale", 1f) * 100) - 50);
+        sb.setPadding(dp(24), dp(20), dp(24), dp(20));
+        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(android.widget.SeekBar s, int p, boolean user) {
+                prefs.edit().putFloat("home_clock_scale", (p + 50) / 100f).apply();
+                if (clockText != null) { clockText.requestLayout(); clockText.invalidate(); }
+            }
+            public void onStartTrackingTouch(android.widget.SeekBar s) {}
+            public void onStopTrackingTouch(android.widget.SeekBar s) {}
+        });
+        new android.app.AlertDialog.Builder(this).setTitle("Clock size")
+            .setView(sb).setPositiveButton("OK", null).show();
+    }
+
     private void showClockMenu() {
         showSheet(null, "Clock",
             new String[] {
                 "Move clock (drag anywhere)",
                 "Align text left",
                 "Align text right",
-                "Reset clock position"
+                "Reset clock position",
+                "Clock size (thulo / sano)"
             },
             new int[] {
                 android.R.drawable.ic_menu_mylocation,
                 0,
                 0,
-                android.R.drawable.ic_menu_revert
+                android.R.drawable.ic_menu_revert,
+                0
             },
             new Runnable[] {
                 () -> startDrag(clockBox, "cx", "cy"),
                 () -> { prefs.edit().putString("align", "left").apply(); applyAlign(); },
                 () -> { prefs.edit().putString("align", "right").apply(); applyAlign(); },
-                () -> { prefs.edit().remove("cx").remove("cy").apply(); applyClockPos(); }
+                () -> { prefs.edit().remove("cx").remove("cy").apply(); applyClockPos(); },
+                () -> showClockSize()
             });
     }
 
@@ -4140,7 +4161,7 @@ public class MainActivity extends Activity {
         mediaElapsed.setText("0:00");
         mediaSeekRow.addView(mediaElapsed, new LinearLayout.LayoutParams(WC, WC));
 
-        mediaSeek = new android.widget.SeekBar(this);
+        mediaSeek = new WavySeekBar(this);
         mediaSeek.setPadding(dp(8), 0, dp(8), 0);
         mediaSeek.setMax(1);
         android.content.res.ColorStateList white = android.content.res.ColorStateList.valueOf(0xFFFFFFFF);

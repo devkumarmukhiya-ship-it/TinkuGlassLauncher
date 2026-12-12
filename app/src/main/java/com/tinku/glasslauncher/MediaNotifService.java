@@ -28,9 +28,41 @@ public class MediaNotifService extends NotificationListenerService {
     private static volatile MediaNotifService inst;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
+    /** App list ko notification badlida refresh */
+    static volatile Runnable listHook;
+    private static final java.util.Map<String, StatusBarNotification> LATEST =
+        new java.util.concurrent.ConcurrentHashMap<String, StatusBarNotification>();
+
+    static StatusBarNotification latest(String pkg) { return LATEST.get(pkg); }
+
+    private void reload() {
+        try {
+            java.util.Map<String, StatusBarNotification> m = new java.util.HashMap<String, StatusBarNotification>();
+            for (StatusBarNotification s : getActiveNotifications()) {
+                Notification n = s.getNotification();
+                if (s.isOngoing() || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0
+                        || n.extras.getCharSequence(Notification.EXTRA_TITLE) == null) continue;
+                StatusBarNotification o = m.get(s.getPackageName());
+                if (o == null || o.getPostTime() < s.getPostTime()) m.put(s.getPackageName(), s);
+            }
+            LATEST.clear();
+            LATEST.putAll(m);
+        } catch (Exception e) {
+            return;
+        }
+        Runnable h = listHook;
+        if (h != null) MAIN.post(h);
+    }
+
+    @Override
+    public void onNotificationRemoved(StatusBarNotification sbn) {
+        reload();
+    }
+
     @Override
     public void onListenerConnected() {
         inst = this;
+        reload();
     }
 
     @Override
@@ -40,6 +72,7 @@ public class MediaNotifService extends NotificationListenerService {
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
+        reload();
         Runnable h = hook;
         String w = watchPkg;
         if (h != null && w != null && sbn != null && w.equals(sbn.getPackageName())) {

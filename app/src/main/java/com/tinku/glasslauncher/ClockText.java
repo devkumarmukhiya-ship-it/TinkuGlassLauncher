@@ -173,6 +173,12 @@ public class ClockText extends View {
         }
     }
 
+    /** Home clock ko size (Clock menu > Clock size) */
+    private float zoom() {
+        return sample ? 1f : getContext().getSharedPreferences("tinku", Context.MODE_PRIVATE)
+            .getFloat("home_clock_scale", 1f);
+    }
+
     @Override
     protected void onDetachedFromWindow() {
         if (!sample) {
@@ -315,8 +321,9 @@ public class ClockText extends View {
     @Override
     protected void onMeasure(int wSpec, int hSpec) {
         prepare();
-        int w = resolveSize((int) Math.ceil(contentW) + (int) dp(8), wSpec);
-        int h = (int) Math.ceil(contentH) + (int) dp(6);
+        float k = zoom();
+        int w = resolveSize((int) Math.ceil((contentW + dp(8)) * k), wSpec);
+        int h = (int) Math.ceil((contentH + dp(6)) * k);
         setMeasuredDimension(w, h);
     }
 
@@ -413,7 +420,9 @@ public class ClockText extends View {
         S s = BASE[style / 2];
         if (s.layout == L_NONE) return;
         prepare();
-        float ox = right ? (getWidth() - contentW - dp(4)) : dp(4);
+        float k = zoom();
+        canvas.scale(k, k);
+        float ox = right ? (getWidth() / k - contentW - dp(4)) : dp(4);
         Paint.FontMetrics fm = p.getFontMetrics();
         float base = dp(3) - fm.ascent;
         switch (s.layout) {

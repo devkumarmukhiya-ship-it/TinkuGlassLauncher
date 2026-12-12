@@ -292,6 +292,27 @@ final class AppPopup {
             rows += addShortcuts(a, card, pkg, d);
         }
 
+        // ---- permission chhaina bhane sidhai on garne row
+        LauncherApps host = (LauncherApps) a.getSystemService(Context.LAUNCHER_APPS_SERVICE);
+        if (Build.VERSION.SDK_INT >= 25 && on(a, pkg, "short", true)
+                && (host == null || !host.hasShortcutHostPermission())) {
+            card.addView(row(a, tile(a, new Glyphs(Glyphs.POPUP, 0xFF555555)),
+                "Set Tinku as default home", "Shortcut dekhauna", () -> {
+                    d.dismiss();
+                    a.startActivity(new android.content.Intent("android.settings.HOME_SETTINGS"));
+                }));
+            rows++;
+        }
+        if (on(a, pkg, "notif", true) && MediaNotifService.activeFor(pkg) == null) {
+            card.addView(row(a, tile(a, new Glyphs(Glyphs.MUSIC, 0xFF555555)),
+                "Turn on notification access", "Notification dekhauna", () -> {
+                    d.dismiss();
+                    a.startActivity(new android.content.Intent(
+                        "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
+                }));
+            rows++;
+        }
+
         // ---- 4) aajako screen time (optional)
         if (on(a, pkg, "time", false) && ScreenTime.hasAccess(a)) {
             card.addView(row(a, tile(a, new Glyphs(Glyphs.HOURGLASS, 0xFF555555)), "Today: "

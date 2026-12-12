@@ -119,8 +119,23 @@ public class DrawerAdapter extends BaseAdapter {
         name.setTextSize(17);
         name.setPadding((int) (14 * dn), 0, 0, 0);
         name.setSingleLine(false);
-        name.setMaxLines(2);
-        name.setText(AppAdapter.labelOf(context, row.app));
+        name.setMaxLines(3);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        CharSequence label = AppAdapter.labelOf(context, row.app);
+        android.service.notification.StatusBarNotification sbn =
+            MediaNotifService.latest(row.app.activityInfo.packageName);
+        if (sbn != null) {
+            android.os.Bundle x = sbn.getNotification().extras;
+            long min = Math.max(0, (System.currentTimeMillis() - sbn.getPostTime()) / 60000);
+            CharSequence body = x.getCharSequence(android.app.Notification.EXTRA_TEXT);
+            String more = x.getCharSequence(android.app.Notification.EXTRA_TITLE)
+                + (body == null ? "" : "\n" + body.toString().replace('\n', ' '));
+            android.text.SpannableString s = new android.text.SpannableString(label + " \u00b7 "
+                + (min < 60 ? min + "m" : min / 60 + "h") + "\n" + more);
+            s.setSpan(new android.text.style.RelativeSizeSpan(0.82f), s.length() - more.length(), s.length(), 0);
+            label = s;
+        }
+        name.setText(label);
         name.setTextColor(AppAdapter.tone(context));
         icon.setImageDrawable(AppAdapter.iconOf(context, row.app));
         // Drawer ma app ko beech line (Settings > Drawer ma line on bhayo bhane matra)
