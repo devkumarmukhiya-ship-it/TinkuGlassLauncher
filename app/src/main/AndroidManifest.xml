@@ -29,13 +29,14 @@
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="Tinku Glass Launcher"
+        android:label="Tinku Play"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.DeviceDefault.Wallpaper.NoTitleBar">
 
         <activity
             android:name=".MainActivity"
+            android:label="Tinku Glass Launcher"
             android:exported="true"
             android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">
             <intent-filter>

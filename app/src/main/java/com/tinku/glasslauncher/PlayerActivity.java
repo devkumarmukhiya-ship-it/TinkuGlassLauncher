@@ -20,7 +20,8 @@ public class PlayerActivity extends Activity {
     private MediaPlayer mp;
     private FrameLayout root;
     private LinearLayout top, mid, bottom;
-    private TextView title, speed, playBtn, elapsed, total, subs;
+    private TextView title, speed, elapsed, total, subs;
+    private ImageView playBtn;
     private SeekBar seek, vol;
     private AudioManager am;
     private Uri uri;
@@ -36,7 +37,7 @@ public class PlayerActivity extends Activity {
                 int p = video.getCurrentPosition();
                 seek.setProgress(p);
                 elapsed.setText(time(p));
-                playBtn.setText(video.isPlaying() ? "❚❚" : "▶");
+                playIcon(video.isPlaying());
             }
             h.postDelayed(this, 500);
         }
@@ -46,6 +47,13 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        getWindow().setStatusBarColor(0xFF000000);
+        getWindow().setNavigationBarColor(0xFF000000);
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams wp = getWindow().getAttributes();
+            wp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(wp);
+        }
         am = (AudioManager) getSystemService(AUDIO_SERVICE);
         root = new FrameLayout(this);
         root.setBackgroundColor(0xFF000000);
@@ -56,13 +64,13 @@ public class PlayerActivity extends Activity {
 
         top = column();
         LinearLayout t = line();
-        t.addView(btn("←", v -> finish()));
+        t.addView(icon("back", 40, v -> finish()));
         title = text("", 16);
         title.setSingleLine(true);
         t.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         speed = btn("1x", v -> { sp = (sp + 1) % speeds.length; applySpeed(); });
         t.addView(speed);
-        t.addView(btn("⛶", v -> { fill = !fill; fit(); }));
+        t.addView(icon("fit", 40, v -> { fill = !fill; fit(); }));
         top.addView(t);
         LinearLayout n = line();
         n.setGravity(Gravity.RIGHT);
@@ -73,12 +81,18 @@ public class PlayerActivity extends Activity {
 
         mid = line();
         mid.setGravity(Gravity.CENTER);
-        mid.addView(btn("↺", v -> video.seekTo(0)));
-        mid.addView(btn("-10", v -> video.seekTo(Math.max(0, video.getCurrentPosition() - 10000))));
-        playBtn = btn("❚❚", v -> { if (video.isPlaying()) video.pause(); else video.start(); });
+        mid.addView(icon("replay", 38, v -> video.seekTo(0)));
+        mid.addView(icon("back10", 42, v -> video.seekTo(Math.max(0, video.getCurrentPosition() - 10000))));
+        playBtn = icon("pause", 58, v -> {
+            boolean was = video.isPlaying();
+            if (was) video.pause(); else video.start();
+            playIcon(!was);
+        });
+        ((GradientDrawable) playBtn.getBackground()).setColor(0xFFFFFFFF);
+        playBtn.setColorFilter(0xFF000000);
         mid.addView(playBtn);
-        mid.addView(btn("+10", v -> video.seekTo(video.getCurrentPosition() + 10000)));
-        mid.addView(btn("■", v -> { video.pause(); video.seekTo(0); }));
+        mid.addView(icon("fwd10", 42, v -> video.seekTo(video.getCurrentPosition() + 10000)));
+        mid.addView(icon("stop", 38, v -> { video.pause(); video.seekTo(0); }));
         root.addView(mid, at(Gravity.CENTER, 0));
 
         bottom = column();
@@ -88,24 +102,25 @@ public class PlayerActivity extends Activity {
         times.addView(elapsed, new LinearLayout.LayoutParams(0, -2, 1));
         times.addView(total);
         bottom.addView(times);
-        seek = new SeekBar(this);
+        seek = new PillBar(this);
         seek.setOnSeekBarChangeListener(onSeek(p -> video.seekTo(p)));
         bottom.addView(seek);
         LinearLayout c = line();
-        c.addView(btn("🔊", v -> am.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+        c.addView(icon("vol", 40, v -> am.adjustStreamVolume(AudioManager.STREAM_MUSIC,
             AudioManager.ADJUST_TOGGLE_MUTE, 0)));
-        vol = new SeekBar(this);
+        vol = new PillBar(this);
         vol.setMax(am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
         vol.setProgress(am.getStreamVolume(AudioManager.STREAM_MUSIC));
         vol.setOnSeekBarChangeListener(onSeek(p -> am.setStreamVolume(AudioManager.STREAM_MUSIC, p, 0)));
-        c.addView(vol, new LinearLayout.LayoutParams(0, -2, 1));
-        c.addView(btn("♪", v -> tracks(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO, "Audio")));
-        c.addView(btn("CC", v -> tracks(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT, "Subtitle")));
-        c.addView(btn("⟳", v -> setRequestedOrientation(
+        c.addView(vol, new LinearLayout.LayoutParams(dp(112), -2));
+        c.addView(icon("note", 40, v -> tracks(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO, "Audio")));
+        c.addView(icon("cc", 40, v -> tracks(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT, "Subtitle")));
+        c.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        c.addView(icon("rotate", 40, v -> setRequestedOrientation(
             getResources().getConfiguration().orientation == 1
                 ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 : ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)));
-        c.addView(btn("⤢", v -> controls(false)));
+        c.addView(icon("exitfull", 40, v -> controls(false)));
         bottom.addView(c);
         root.addView(bottom, at(Gravity.BOTTOM, 0));
 
@@ -266,13 +281,46 @@ public class PlayerActivity extends Activity {
         t.setPadding(0, 0, 0, 0);
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.OVAL);
-        g.setColor(0x66555555);
+        g.setColor(0xCC2C2C2C);
         t.setBackground(g);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(44), dp(44));
         p.setMargins(dp(4), dp(4), dp(4), dp(4));
         t.setLayoutParams(p);
         return t;
     }
+    private ImageView icon(String n, int size, View.OnClickListener l) {
+        ImageView v = new ImageView(this);
+        v.setImageResource(res(n));
+        int pad = dp(size) / 4;
+        v.setPadding(pad, pad, pad, pad);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(0xCC2C2C2C);
+        v.setBackground(g);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(size), dp(size));
+        p.setMargins(dp(5), dp(4), dp(5), dp(4));
+        v.setLayoutParams(p);
+        v.setOnClickListener(l);
+        return v;
+    }
+    private int res(String n) {
+        switch (n) {
+            case "back": return R.drawable.tp_back;
+            case "fit": return R.drawable.tp_fit;
+            case "replay": return R.drawable.tp_replay;
+            case "back10": return R.drawable.tp_back10;
+            case "fwd10": return R.drawable.tp_fwd10;
+            case "play": return R.drawable.tp_play;
+            case "stop": return R.drawable.tp_stop;
+            case "vol": return R.drawable.tp_vol;
+            case "note": return R.drawable.tp_note;
+            case "cc": return R.drawable.tp_cc;
+            case "exitfull": return R.drawable.tp_exitfull;
+            case "rotate": return R.drawable.tp_rotate;
+            default: return R.drawable.tp_pause;
+        }
+    }
+    private void playIcon(boolean playing) { playBtn.setImageResource(res(playing ? "pause" : "play")); }
     private LinearLayout line() {
         LinearLayout l = new LinearLayout(this);
         l.setGravity(Gravity.CENTER_VERTICAL);
@@ -282,7 +330,7 @@ public class PlayerActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(dp(8), dp(8), dp(8), dp(8));
-        l.setBackgroundColor(0x88000000);
+        l.setBackgroundColor(0xFF000000);
         return l;
     }
     private FrameLayout.LayoutParams at(int g, int bottomDp) {
