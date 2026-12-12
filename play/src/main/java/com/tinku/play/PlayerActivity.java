@@ -28,7 +28,10 @@ public class PlayerActivity extends Activity {
     private final ArrayList<Uri> list = new ArrayList<Uri>();
     private final float[] speeds = {1f, 1.25f, 1.5f, 2f, 0.5f};
     private int sp = 0, pos = 0;
-    private boolean fill = false;
+    private boolean fill = false, picking, wasPlaying;
+    /** subtitle file: {suru ms, ant ms} ra text */
+    private final ArrayList<int[]> cueTime = new ArrayList<int[]>();
+    private final ArrayList<String> cueText = new ArrayList<String>();
     private final Handler h = new Handler(Looper.getMainLooper());
 
     private final Runnable tick = new Runnable() {
@@ -38,8 +41,14 @@ public class PlayerActivity extends Activity {
                 seek.setProgress(p);
                 elapsed.setText(time(p));
                 playIcon(video.isPlaying());
+                if (!cueTime.isEmpty()) {
+                    String now = "";
+                    for (int i = 0; i < cueTime.size(); i++)
+                        if (p >= cueTime.get(i)[0] && p <= cueTime.get(i)[1]) { now = cueText.get(i); break; }
+                    subs.setText(now);
+                }
             }
-            h.postDelayed(this, 500);
+            h.postDelayed(this, 250);
         }
     };
     private final Runnable hide = () -> controls(false);
@@ -59,7 +68,9 @@ public class PlayerActivity extends Activity {
         root.setBackgroundColor(0xFF000000);
         video = new VideoView(this);
         root.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
-        subs = text("", 16);
+        subs = text("", 18);
+        subs.setGravity(Gravity.CENTER);
+        subs.setShadowLayer(6, 0, 0, 0xFF000000);
         root.addView(subs, at(Gravity.BOTTOM, 150));
 
         top = column();
@@ -73,7 +84,9 @@ public class PlayerActivity extends Activity {
         t.addView(icon("fit", 40, v -> { fill = !fill; fit(); }));
         top.addView(t);
         LinearLayout n = line();
-        n.setGravity(Gravity.RIGHT);
+        n.addView(icon("headphones", 40, v -> { if (background()) finish(); }));
+        n.addView(icon("folder", 40, v -> pick("video/*", 2)));
+        n.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         n.addView(flat("‹ Prev", v -> skip(-1)));
         n.addView(flat("Next ›", v -> skip(1)));
         top.addView(n);
@@ -114,7 +127,7 @@ public class PlayerActivity extends Activity {
         vol.setOnSeekBarChangeListener(onSeek(p -> am.setStreamVolume(AudioManager.STREAM_MUSIC, p, 0)));
         c.addView(vol, new LinearLayout.LayoutParams(0, -2, 1));
         c.addView(icon("note", 40, v -> tracks(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO, "Audio")));
-        c.addView(icon("cc", 40, v -> tracks(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT, "Subtitle")));
+        c.addView(icon("cc", 40, v -> subtitleMenu()));
         c.addView(icon("rotate", 40, v -> setRequestedOrientation(
             getResources().getConfiguration().orientation == 1
                 ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -141,6 +154,9 @@ public class PlayerActivity extends Activity {
         String perm = Build.VERSION.SDK_INT >= 33 ? "android.permission.READ_MEDIA_VIDEO"
             : "android.permission.READ_EXTERNAL_STORAGE";
         if (checkSelfPermission(perm) != 0) requestPermissions(new String[]{perm}, 1);
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0)
+            requestPermissions(new String[]{perm, "android.permission.POST_NOTIFICATIONS"}, 1);
         open(getIntent());
         h.post(tick);
         controls(true);
@@ -152,15 +168,35 @@ public class PlayerActivity extends Activity {
     private void open(Intent i) {
         Uri u = i.getData();
         if (u == null) u = (Uri) i.getParcelableExtra(Intent.EXTRA_STREAM);
-        if (u == null) { finish(); return; }
+        if (u == null) u = mediaLink(i.getStringExtra(Intent.EXTRA_TEXT));
+        if (u == null) {
+            toast("यो link सिधै चल्दैन (YouTube जस्ता page link हुँदैन)");
+            if (uri == null) finish();
+            return;
+        }
         pos = 0;
         play(u);
+    }
+
+    /** Share gareko text bhitra sidhai video/audio file ko link */
+    private Uri mediaLink(String text) {
+        if (text == null) return null;
+        for (String w : text.split("\\s+")) {
+            if (!w.startsWith("https://")) continue;
+            Uri u = Uri.parse(w);
+            String p = u.getPath();
+            if (p != null && p.toLowerCase(Locale.US).matches(".*\\.(mp4|m3u8|webm|mkv|3gp|mov|m4a|mp3)"))
+                return u;
+        }
+        return null;
     }
 
     private void play(Uri u) {
         uri = u;
         mp = null;
         subs.setText("");
+        cueTime.clear();
+        cueText.clear();
         title.setText(name(u));
         video.setVideoURI(u);
     }
@@ -243,7 +279,127 @@ public class PlayerActivity extends Activity {
             h.postDelayed(hide, 5000);
         }
     }
-    @Override protected void onPause() { super.onPause(); pos = video.getCurrentPosition(); video.pause(); }
+    @Override protected void onPause() {
+        super.onPause();
+        wasPlaying = video.isPlaying();
+        pos = video.getCurrentPosition();
+        video.pause();
+    }
+
+    /** Home thichda wa screen off huda aawaj background ma jaari */
+    @Override protected void onStop() {
+        super.onStop();
+        if (wasPlaying && !picking && !isFinishing()) background();
+        mp = null;
+    }
+
+    /** Background bata farkida tyahi thau bata video */
+    @Override protected void onStart() {
+        super.onStart();
+        picking = false;
+        PlayService b = PlayService.live;
+        if (b != null) {
+            if (uri != null && uri.equals(PlayService.uri)) {
+                pos = b.position();
+                if (mp != null) video.seekTo(pos);
+            }
+            stopService(new Intent(this, PlayService.class));
+        }
+    }
+
+    private boolean background() {
+        if (uri == null) return false;
+        Intent i = new Intent(this, PlayService.class).setData(uri)
+            .putExtra("name", name(uri)).putExtra("speed", speeds[sp])
+            .putExtra("pos", mp != null && video.getCurrentPosition() > 0 ? video.getCurrentPosition() : pos)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        for (int t = 0; t < 2; t++) {
+            try {
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+                video.pause();
+                wasPlaying = false;
+                return true;
+            } catch (SecurityException e) {
+                i.setFlags(0);
+            } catch (Exception e) {
+                break;
+            }
+        }
+        toast("Background ma chalena");
+        return false;
+    }
+
+    private void pick(String type, int code) {
+        picking = true;
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType(type), code);
+        } catch (Exception e) {
+            picking = false;
+            toast("File picker chhaina");
+        }
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent d) {
+        if (result != RESULT_OK || d == null || d.getData() == null) return;
+        if (code == 2) { pos = 0; play(d.getData()); }
+        else loadSubtitle(d.getData());
+    }
+
+    private void subtitleMenu() {
+        new AlertDialog.Builder(this).setTitle("Subtitle")
+            .setItems(new String[]{"Subtitle file छान्ने (.srt / .vtt)", "Video भित्रको track", "बन्द गर्ने"},
+                (d, w) -> {
+                    if (w == 0) pick("*/*", 3);
+                    else if (w == 1) tracks(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT, "Subtitle");
+                    else {
+                        cueTime.clear();
+                        cueText.clear();
+                        subs.setText("");
+                        subs.setVisibility(View.GONE);
+                        return;
+                    }
+                    subs.setVisibility(View.VISIBLE);
+                }).show();
+    }
+
+    private void loadSubtitle(Uri u) {
+        cueTime.clear();
+        cueText.clear();
+        java.util.regex.Pattern at = java.util.regex.Pattern.compile(
+            "(?:(\\d+):)?(\\d\\d):(\\d\\d)[,.](\\d{3})\\s*-->\\s*(?:(\\d+):)?(\\d\\d):(\\d\\d)[,.](\\d{3})");
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(
+                getContentResolver().openInputStream(u), "UTF-8"))) {
+            String line;
+            int[] time = null;
+            StringBuilder text = new StringBuilder();
+            do {
+                line = r.readLine();
+                java.util.regex.Matcher m = line == null ? null : at.matcher(line);
+                if (m != null && m.find()) {
+                    time = new int[]{ms(m, 1), ms(m, 5)};
+                } else if (line == null || line.trim().isEmpty()) {
+                    if (time != null && text.length() > 0) {
+                        cueTime.add(time);
+                        cueText.add(text.toString().trim());
+                    }
+                    time = null;
+                    text.setLength(0);
+                } else if (time != null) {
+                    text.append(line.replaceAll("<[^>]*>", "")).append('\n');
+                }
+            } while (line != null);
+        } catch (Exception e) {
+            // tala ko message le bhanchha
+        }
+        toast(cueTime.isEmpty() ? "Subtitle padhna sakiyena" : "Subtitle थपियो");
+    }
+
+    private int ms(java.util.regex.Matcher m, int g) {
+        int hr = m.group(g) == null ? 0 : Integer.parseInt(m.group(g));
+        return ((hr * 60 + Integer.parseInt(m.group(g + 1))) * 60 + Integer.parseInt(m.group(g + 2))) * 1000
+            + Integer.parseInt(m.group(g + 3));
+    }
     @Override protected void onDestroy() { h.removeCallbacksAndMessages(null); super.onDestroy(); }
     @Override public void onConfigurationChanged(android.content.res.Configuration c) {
         super.onConfigurationChanged(c);
@@ -315,6 +471,8 @@ public class PlayerActivity extends Activity {
             case "note": return R.drawable.tp_note;
             case "cc": return R.drawable.tp_cc;
             case "exitfull": return R.drawable.tp_exitfull;
+            case "headphones": return R.drawable.tp_headphones;
+            case "folder": return R.drawable.tp_folder;
             case "rotate": return R.drawable.tp_rotate;
             default: return R.drawable.tp_pause;
         }
