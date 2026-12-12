@@ -1,0 +1,42 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Version = build number anusar automatic:
+// build 45 -> 1.45, build 99 -> 1.99, build 100 -> 2.0, build 199 -> 2.99, build 200 -> 3.0
+def buildNo = Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER") ?: "1")
+def verMajor = buildNo.intdiv(100) + 1
+def verMinor = buildNo % 100
+
+android {
+    namespace 'com.tinku.play'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.tinku.play"
+        minSdk 24
+        targetSdk 34
+        versionCode Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER") ?: "1")
+        versionName "${verMajor}.${verMinor}"
+    }
+
+    signingConfigs {
+        debug {
+            storeFile file('../app/debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+

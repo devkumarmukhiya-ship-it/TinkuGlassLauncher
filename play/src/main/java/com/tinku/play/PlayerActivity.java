@@ -1,4 +1,4 @@
-package com.tinku.glasslauncher;
+package com.tinku.play;
 
 import android.app.*;
 import android.content.*;
@@ -102,20 +102,19 @@ public class PlayerActivity extends Activity {
         times.addView(elapsed, new LinearLayout.LayoutParams(0, -2, 1));
         times.addView(total);
         bottom.addView(times);
-        seek = new PillBar(this);
+        seek = new SeekBar(this);
         seek.setOnSeekBarChangeListener(onSeek(p -> video.seekTo(p)));
         bottom.addView(seek);
         LinearLayout c = line();
         c.addView(icon("vol", 40, v -> am.adjustStreamVolume(AudioManager.STREAM_MUSIC,
             AudioManager.ADJUST_TOGGLE_MUTE, 0)));
-        vol = new PillBar(this);
+        vol = new SeekBar(this);
         vol.setMax(am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
         vol.setProgress(am.getStreamVolume(AudioManager.STREAM_MUSIC));
         vol.setOnSeekBarChangeListener(onSeek(p -> am.setStreamVolume(AudioManager.STREAM_MUSIC, p, 0)));
-        c.addView(vol, new LinearLayout.LayoutParams(dp(112), -2));
+        c.addView(vol, new LinearLayout.LayoutParams(0, -2, 1));
         c.addView(icon("note", 40, v -> tracks(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO, "Audio")));
         c.addView(icon("cc", 40, v -> tracks(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT, "Subtitle")));
-        c.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         c.addView(icon("rotate", 40, v -> setRequestedOrientation(
             getResources().getConfiguration().orientation == 1
                 ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
