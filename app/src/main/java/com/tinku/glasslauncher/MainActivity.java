@@ -314,6 +314,7 @@ public class MainActivity extends Activity {
         applyAppFont();
         applyV31();
         applyMedia();
+        askDefaultHome();
     }
 
     private void applyClockStyle() {
@@ -2884,11 +2885,45 @@ public class MainActivity extends Activity {
         showSettings();
     }
 
+    private boolean isDefaultHome() {
+        Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        android.content.pm.ResolveInfo r = getPackageManager().resolveActivity(home,
+            android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+        return r != null && r.activityInfo != null && getPackageName().equals(r.activityInfo.packageName);
+    }
+
+    private static boolean askedDefault;
+
+    /** App kholda ek patak sodhne: default launcher rakhne ki nai */
+    private void askDefaultHome() {
+        if (askedDefault || isDefaultHome() || prefs.getBoolean("no_ask_default", false)) return;
+        askedDefault = true;
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("Default launcher")
+            .setMessage("Tinku Glass Launcher \u0932\u093e\u0908 default \u0930\u093e\u0916\u094d\u0928\u0947?")
+            .setPositiveButton("\u0930\u093e\u0916\u094d\u0928\u0947", (dl, w) -> openHomeSettings())
+            .setNegativeButton("\u0905\u0939\u093f\u0932\u0947 \u0928\u093e\u0908", null)
+            .setNeutralButton("\u092b\u0947\u0930\u093f \u0928\u0938\u094b\u0927\u094d\u0928\u0941",
+                (dl, w) -> prefs.edit().putBoolean("no_ask_default", true).apply())
+            .show();
+    }
+
+    private void openHomeSettings() {
+        try {
+            startActivity(new Intent("android.settings.HOME_SETTINGS"));
+        } catch (Exception e) {
+            startActivity(new Intent(Settings.ACTION_SETTINGS));
+        }
+    }
+
     private void showSettings() {
         final Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box = settingsBox("Settings", d, false);
         backTo(d, settingsParent);
+        addSettingsCard(box, "\u2B50", "Default launcher",
+            isDefaultHome() ? "Tinku is your default launcher \u2714" : "Set Tinku as default home app",
+            () -> { openHomeSettings(); });
         addSettingsCard(box, "\uD83C\uDFA8", "Theme", "Icons, font style, text colour",
             () -> { showThemeSettings(); });
         addSettingsCard(box, "\uD83C\uDFE0", "Home screen layout", "Favourites, app list glass, gestures",
