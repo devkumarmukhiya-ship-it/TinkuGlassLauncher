@@ -1796,14 +1796,50 @@ public class MainActivity extends Activity {
         addSeekRow(box, "Battery: left / right", "lock_bdx", -0.40f, 0.40f, 0f, null);
         addSeekRow(box, "Date and day: size", "lock_dscale", 0.70f, 1.80f, 1f, null);
         addSeekRow(box, "Date and day: left / right", "lock_ddx", -0.30f, 0.30f, 0f, null);
+        addLockHeader(box, "Pill (minute + second box)");
+        addSeekRow(box, "Pill: width", "lock_pill_w", 0.60f, 1.60f, 1f, null);
+        addSeekRow(box, "Pill: height", "lock_pill_h", 0.60f, 1.60f, 1f, null);
+        addSeekRow(box, "Pill: line thickness", "lock_pill_stroke", 0.5f, 6f, 1.6f, null);
+        addSeekRow(box, "Numbers: size", "lock_numsize", 0.60f, 2.00f, 1f, null);
+        addLockHeader(box, "Ticks");
+        addSeekRow(box, "Minute ticks: length", "lock_mtick_len", 0.3f, 3f, 1f, null);
+        addSeekRow(box, "Minute ticks: thickness", "lock_mtick_w", 0.5f, 5f, 1.2f, null);
+        addSeekRow(box, "Seconds ticks: length", "lock_stick_len", 0.3f, 3f, 1f, null);
+        addSeekRow(box, "Seconds ticks: thickness", "lock_stick_w", 0.5f, 5f, 1.2f, null);
+        addLockHeader(box, "Numbers font");
+        addTapRow(box, "Clock numbers font", prefs.getString("lock_font", "").length() == 0
+            ? "System default" : prefs.getString("lock_font", ""), () -> showLockFontPicker());
+        addLockHeader(box, "Colours (tap one by one)");
+        addLockColorRow(box, "All numbers (one colour)", "lock_c_allnum", () -> prefs.edit()
+            .remove("lock_c_hour").remove("lock_c_pillmin").remove("lock_c_pillsec")
+            .remove("lock_c_mnum").remove("lock_c_snum").apply());
+        addLockColorRow(box, "All ticks (one colour)", "lock_c_alltick", () -> prefs.edit()
+            .remove("lock_c_mtick").remove("lock_c_stick").apply());
+        addLockColorRow(box, "Hour number", "lock_c_hour", null);
+        addLockColorRow(box, "Pill outline", "lock_c_pill", null);
+        addLockColorRow(box, "Pill: minute number", "lock_c_pillmin", null);
+        addLockColorRow(box, "Pill: second number", "lock_c_pillsec", null);
+        addLockColorRow(box, "Minute wheel numbers", "lock_c_mnum", null);
+        addLockColorRow(box, "Seconds wheel numbers", "lock_c_snum", null);
+        addLockColorRow(box, "Minute ticks", "lock_c_mtick", null);
+        addLockColorRow(box, "Seconds ticks", "lock_c_stick", null);
+        addLockColorRow(box, "Date and day", "lock_c_date", null);
+        addLockColorRow(box, "Battery", "lock_c_batt", null);
+        addLockHeader(box, "Show / hide");
         addSwitchRow(box, "Show date and day", "lock_date", () -> {});
         addSwitchRow(box, "Show seconds wheel", "lock_sec", () -> {});
         addSwitchRow(box, "Show battery", "lock_batt", () -> {});
 
-        TextView reset = makeButton("Reset position and size", 0xFF00695C, 0xFFD7E8E5);
+        TextView reset = makeButton("Reset position, size and colours", 0xFF00695C, 0xFFD7E8E5);
         reset.setOnClickListener(v -> {
             prefs.edit().remove("lock_cy").remove("lock_dx").remove("lock_scale").remove("lock_by")
-                .remove("lock_bscale").remove("lock_bdx").remove("lock_dscale").remove("lock_ddx").apply();
+                .remove("lock_bscale").remove("lock_bdx").remove("lock_dscale").remove("lock_ddx")
+                .remove("lock_pill_w").remove("lock_pill_h").remove("lock_pill_stroke").remove("lock_numsize")
+                .remove("lock_mtick_len").remove("lock_mtick_w").remove("lock_stick_len").remove("lock_stick_w")
+                .remove("lock_font").remove("lock_c_allnum").remove("lock_c_alltick").remove("lock_c_hour")
+                .remove("lock_c_pill").remove("lock_c_pillmin").remove("lock_c_pillsec").remove("lock_c_mnum")
+                .remove("lock_c_snum").remove("lock_c_mtick").remove("lock_c_stick").remove("lock_c_date")
+                .remove("lock_c_batt").apply();
             showLockSettings();
         });
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
@@ -2394,65 +2430,72 @@ public class MainActivity extends Activity {
     }
 
     private void showColorPicker(String title, final String key, final Runnable after, final Runnable parent) {
-        final Dialog d = new Dialog(this);
-        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        backTo(d, parent);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(20), dp(16), dp(20));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFFF1F1F1);
-        bg.setCornerRadius(dp(24));
-        box.setBackground(bg);
-        TextView t = new TextView(this);
-        t.setText(title);
-        t.setTextSize(20);
-        t.setTextColor(0xFF111111);
-        t.setPadding(dp(8), 0, 0, dp(10));
-        box.addView(t);
-        final int[] cols = { 0xFFFFFFFF, 0xFF000000, 0xFFE53935, 0xFFFB8C00, 0xFFFDD835, 0xFF43A047,
-            0xFF00897B, 0xFF00ACC1, 0xFF1E88E5, 0xFF5E35B1, 0xFFD81B60, 0xFF9E9E9E };
-        LinearLayout row = null;
-        for (int i = 0; i < cols.length + 1; i++) {
-            if (i % 4 == 0) {
-                row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                box.addView(row);
-            }
-            final int c = i == 0 ? 0 : cols[i - 1];
-            TextView sw = new TextView(this);
-            sw.setGravity(Gravity.CENTER);
-            GradientDrawable g = new GradientDrawable();
-            g.setShape(GradientDrawable.OVAL);
-            g.setColor(i == 0 ? 0xFFE0E0E0 : c);
-            g.setStroke(dp(2), 0x33000000);
-            sw.setBackground(g);
-            if (i == 0) {
-                sw.setText("Auto");
-                sw.setTextSize(12);
-                sw.setTextColor(0xFF333333);
-            }
-            sw.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (c == 0) {
-                        prefs.edit().remove(key).apply();
-                    } else {
-                        prefs.edit().putInt(key, c).apply();
-                    }
-                    d.dismiss();
-                    if (after != null) after.run();
+        final Dialog d = ColorDialog.create(this, title, prefs.getInt(key, 0), new ColorDialog.Callback() {
+            @Override
+            public void onColor(int c) {
+                if (c == 0) {
+                    prefs.edit().remove(key).apply();
+                } else {
+                    prefs.edit().putInt(key, c).apply();
                 }
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(56), dp(56));
-            lp.setMargins(dp(8), dp(8), dp(8), dp(8));
-            row.addView(sw, lp);
-        }
-        d.setContentView(box);
-        Window w = d.getWindow();
-        w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                if (after != null) after.run();
+            }
+        });
+        backTo(d, parent);
         d.show();
     }
+
+    private String lockColLabel(String key) {
+        if (!prefs.contains(key)) return "Auto (white)";
+        try {
+            return String.format("#%06X", prefs.getInt(key, 0) & 0xFFFFFF);
+        } catch (Exception e) {
+            return "Auto (white)";
+        }
+    }
+
+    private void addLockHeader(LinearLayout box, String text) {
+        TextView h = new TextView(this);
+        h.setText(text);
+        h.setTextSize(15);
+        h.setTypeface(Typeface.DEFAULT_BOLD);
+        h.setTextColor(0xFF00695C);
+        h.setPadding(0, dp(22), 0, dp(2));
+        box.addView(h);
+    }
+
+    private void addLockColorRow(LinearLayout box, String label, final String key, final Runnable after) {
+        final Runnable cb = after != null ? after : new Runnable() {
+            @Override
+            public void run() {
+            }
+        };
+        addTapRow(box, label, lockColLabel(key), () -> showColorPicker(label, key, cb));
+    }
+
+    private void showLockFontPicker() {
+        final List<String[]> items = new ArrayList<String[]>();
+        items.add(new String[] { "System default", "" });
+        items.addAll(FontKit.available(this));
+        String[] names = new String[items.size()];
+        for (int i = 0; i < names.length; i++) names[i] = items.get(i)[0];
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("Clock numbers font")
+            .setItems(names, new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dd, int which) {
+                    String f = items.get(which)[1];
+                    if (f.length() == 0) {
+                        prefs.edit().remove("lock_font").apply();
+                    } else {
+                        prefs.edit().putString("lock_font", f).apply();
+                    }
+                }
+            })
+            .setNegativeButton("Cancel", null)
+            .show();
+    }
+
     // ===== Step 31: lock screen background (gallery photo / colour) =====
     private static final int REQ_LOCKBG = 3131;
 

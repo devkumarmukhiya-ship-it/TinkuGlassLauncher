@@ -140,6 +140,26 @@ public class LockView extends View {
         return prefs == null ? d : prefs.getBoolean(k, d);
     }
 
+    /** Rang: specific key -> group key -> sapheda. */
+    private int col(String key, String group) {
+        if (prefs != null) {
+            try {
+                if (prefs.contains(key)) return prefs.getInt(key, Color.WHITE);
+                if (group != null && prefs.contains(group)) return prefs.getInt(group, Color.WHITE);
+            } catch (Exception e) {
+                // galat type: sapheda
+            }
+        }
+        return Color.WHITE;
+    }
+
+    /** Ghadi ko number ko font (lock_font), chhaina bhane system medium. */
+    private Typeface numFace() {
+        String f = prefs == null ? "" : prefs.getString("lock_font", "");
+        Typeface t = FontKit.load(getContext(), f);
+        return t != null ? t : Typeface.create("sans-serif-medium", Typeface.NORMAL);
+    }
+
     private float dp(float v) {
         return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
     }
@@ -288,38 +308,68 @@ public class LockView extends View {
             dayStr = dayFmt.format(d).toUpperCase(Locale.ENGLISH);
         }
 
+        // ----- user settings (Lock screen setup) -----
+        float nScale = fpref("lock_numsize", 1f);
+        float pwS = fpref("lock_pill_w", 1f);
+        float phS = fpref("lock_pill_h", 1f);
+        float mLenS = fpref("lock_mtick_len", 1f);
+        float sLenS = fpref("lock_stick_len", 1f);
+        float mTickW = dp(fpref("lock_mtick_w", 1.2f));
+        float sTickW = dp(fpref("lock_stick_w", 1.2f));
+
+        Typeface nf = numFace();
+        hourPaint.setTypeface(nf);
+        numPaint.setTypeface(nf);
+        pillText.setTypeface(nf);
+
         float R1 = w * 0.18f * sc;
         float R2 = w * 0.25f * sc;
         float R3 = w * 0.29f * sc;
-        float pillW = w * 0.25f * sc;
-        float pillH = w * 0.092f * sc;
+        float pillW = w * 0.25f * sc * pwS;
+        float pillH = w * 0.092f * sc * phS;
         float cy = h * cyF;
         hourPaint.setTextSize(w * 0.125f * sc);
-        pillText.setTextSize(w * 0.056f * sc);
-        numPaint.setTextSize(w * 0.03f * sc);
+        pillText.setTextSize(w * 0.056f * sc * nScale);
+        final float baseNum = w * 0.03f * sc * nScale;
+        numPaint.setTextSize(baseNum);
+        pillPaint.setStrokeWidth(dp(fpref("lock_pill_stroke", 1.6f)));
+        pillPaint.setColor(col("lock_c_pill", null));
 
         float hourW = hourPaint.measureText("00");
         float tw = showDate ? Math.max(datePaint.measureText(dateStr), datePaint.measureText(dayStr)) : 0f;
-        float ringRight = showSec ? (R3 + w * 0.014f * sc) : (R1 + pillW / 2f);
+        // pill hour number ke mathi nabasos: aavashyak bhaye dahine sarne
+        float pillOff = Math.max(R1, hourW / 2f + dp(10) + pillW / 2f);
+        float ringRight = showSec ? Math.max(R3 + w * 0.014f * sc, pillOff + pillW / 2f) : (pillOff + pillW / 2f);
 
         float leftExt = Math.max(hourW / 2f, showSec ? R3 * 0.5f : 0f);
         float rightExt = ringRight + (showDate ? (w * 0.04f * sc + tw) : 0f);
         float cx = (w - (leftExt + rightExt)) / 2f + leftExt + dxF * w;
-        float pillX = cx + R1;
+        float pillX = cx + pillOff;
 
-        // Reference jastai: numbers 5-5 ma (pill bata tadha jada sano + halka), har 1 ko tick
-        final float baseNum = w * 0.03f * sc;
         float Rm = R1 + w * 0.026f * sc;  // minute ticks ko radius (numbers bahira)
+        // pill ko najik ticks / numbers lukaune kon (pill ko size anusar)
+        float skipM = (float) Math.toDegrees(Math.asin(Math.min(1f, (pillH / 2f + dp(2)) / Rm)));
+        float skipS = (float) Math.toDegrees(Math.asin(Math.min(1f, (pillH / 2f + dp(2)) / R3)));
+        float bandM = (float) Math.toDegrees(Math.asin(Math.min(1f, (pillH / 2f + baseNum * 0.6f) / R1)));
+        float bandS = (float) Math.toDegrees(Math.asin(Math.min(1f, (pillH / 2f + baseNum * 0.6f) / R2)));
+
+        int cMt = col("lock_c_mtick", "lock_c_alltick");
+        int cSt = col("lock_c_stick", "lock_c_alltick");
+        int cMn = col("lock_c_mnum", "lock_c_allnum");
+        int cSn = col("lock_c_snum", "lock_c_allnum");
+
         if (showSec) {
+            tickPaint.setStrokeWidth(sTickW);
             for (int i = 0; i < 60; i++) {
                 float deg = wrap(i - sec) * 6f;
-                if (Math.abs(deg) > 125f || Math.abs(deg) < 11f) continue;
+                if (Math.abs(deg) > 125f || Math.abs(deg) < skipS) continue;
                 double a = Math.toRadians(deg);
                 float cos = (float) Math.cos(a);
                 float sin = (float) Math.sin(a);
                 boolean major = (i % 5 == 0);
-                float len = w * (major ? 0.016f : 0.008f) * sc;
+                float len = w * (major ? 0.016f : 0.008f) * sc * sLenS;
                 float fade = Math.max(0.1f, 1f - Math.abs(deg) / 140f);
+                tickPaint.setColor(cSt);
                 tickPaint.setAlpha((int) (255 * fade * (major ? 1f : 0.7f)));
                 canvas.drawLine(cx + R3 * cos, cy - R3 * sin,
                     cx + (R3 + len) * cos, cy - (R3 + len) * sin, tickPaint);
@@ -327,10 +377,11 @@ public class LockView extends View {
             for (int v = 0; v < 60; v += 5) {
                 float deg = wrap(v - sec) * 6f;
                 if (Math.abs(deg) > 110f) continue;
-                float alpha = Math.max(0.15f, 1f - Math.abs(deg) / 125f) * bandFade(deg, 15f);
+                float alpha = Math.max(0.15f, 1f - Math.abs(deg) / 125f) * bandFade(deg, bandS);
                 if (alpha <= 0f) continue;
                 double a = Math.toRadians(deg);
                 numPaint.setTextSize(baseNum * Math.max(0.6f, 1f - Math.abs(deg) / 200f));
+                numPaint.setColor(cSn);
                 numPaint.setAlpha((int) (255 * alpha));
                 canvas.drawText(two(v), cx + R2 * (float) Math.cos(a),
                     centerBaseline(numPaint, cy - R2 * (float) Math.sin(a)), numPaint);
@@ -338,15 +389,17 @@ public class LockView extends View {
         }
 
         // minute wheel: har 1 ko tick (5-5 ma lamo) + 5-5 ko number
+        tickPaint.setStrokeWidth(mTickW);
         for (int i = 0; i < 60; i++) {
             float deg = wrap(i - minF) * 6f;
-            if (Math.abs(deg) > 125f || Math.abs(deg) < 11f) continue;
+            if (Math.abs(deg) > 125f || Math.abs(deg) < skipM) continue;
             double a = Math.toRadians(deg);
             float cos = (float) Math.cos(a);
             float sin = (float) Math.sin(a);
             boolean major = (i % 5 == 0);
-            float len = w * (major ? 0.014f : 0.007f) * sc;
+            float len = w * (major ? 0.014f : 0.007f) * sc * mLenS;
             float fade = Math.max(0.1f, 1f - Math.abs(deg) / 140f);
+            tickPaint.setColor(cMt);
             tickPaint.setAlpha((int) (255 * fade * (major ? 1f : 0.7f)));
             canvas.drawLine(cx + Rm * cos, cy - Rm * sin,
                 cx + (Rm + len) * cos, cy - (Rm + len) * sin, tickPaint);
@@ -354,10 +407,11 @@ public class LockView extends View {
         for (int v = 0; v < 60; v += 5) {
             float deg = wrap(v - minF) * 6f;
             if (Math.abs(deg) > 110f) continue;
-            float alpha = Math.max(0.15f, 1f - Math.abs(deg) / 125f) * bandFade(deg, 20f);
+            float alpha = Math.max(0.15f, 1f - Math.abs(deg) / 125f) * bandFade(deg, bandM);
             if (alpha <= 0f) continue;
             double a = Math.toRadians(deg);
             numPaint.setTextSize(baseNum * Math.max(0.6f, 1f - Math.abs(deg) / 200f));
+            numPaint.setColor(cMn);
             numPaint.setAlpha((int) (255 * alpha));
             canvas.drawText(two(v), cx + R1 * (float) Math.cos(a),
                 centerBaseline(numPaint, cy - R1 * (float) Math.sin(a)), numPaint);
@@ -367,19 +421,21 @@ public class LockView extends View {
         // pill: minute (thulo) + second (sano, halka, dahine)
         rect.set(pillX - pillW / 2f, cy - pillH / 2f, pillX + pillW / 2f, cy + pillH / 2f);
         canvas.drawRoundRect(rect, pillH / 2f, pillH / 2f, pillPaint);
-        pillText.setAlpha(255);
+        pillText.setColor(col("lock_c_pillmin", "lock_c_allnum"));
         canvas.drawText(two(min), pillX - pillW * 0.2f, centerBaseline(pillText, cy), pillText);
         float pillSecSize = pillText.getTextSize();
         pillText.setTextSize(pillSecSize * 0.52f);
-        pillText.setAlpha(150);
+        pillText.setColor(col("lock_c_pillsec", "lock_c_allnum"));
+        pillText.setAlpha(170);
         canvas.drawText(two((int) sec), pillX + pillW * 0.27f, centerBaseline(pillText, cy), pillText);
         pillText.setTextSize(pillSecSize);
-        pillText.setAlpha(255);
 
+        hourPaint.setColor(col("lock_c_hour", "lock_c_allnum"));
         canvas.drawText(two(hour), cx, centerBaseline(hourPaint, cy), hourPaint);
 
         if (showDate) {
             float ds = fpref("lock_dscale", 1f);
+            datePaint.setColor(col("lock_c_date", null));
             datePaint.setTextSize(sp(10) * ds);
             float tw2 = Math.max(datePaint.measureText(dateStr), datePaint.measureText(dayStr));
             float dateX = cx + ringRight + w * 0.04f * sc + fpref("lock_ddx", 0f) * w;
@@ -389,6 +445,10 @@ public class LockView extends View {
             datePaint.setTextSize(sp(10));
         }
 
+        int cBatt = col("lock_c_batt", null);
+        battStroke.setColor(cBatt);
+        battFill.setColor(cBatt);
+        battText.setColor(cBatt);
         if (showBatt) {
             if (nowMs - lastBattMs > 20000 || battPct < 0) {
                 lastBattMs = nowMs;
