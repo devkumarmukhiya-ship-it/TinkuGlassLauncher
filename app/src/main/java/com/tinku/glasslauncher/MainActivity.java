@@ -288,12 +288,25 @@ public class MainActivity extends Activity {
         setupV34();
         setupV35();
         setupV36();
+        setupV37();
         setupAlphabetTouch();
         buildAlphabetBar();
         applyClockStyle();
         applyAlign();
         applyClockPos();
         applyFavPos();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (customWidget != null) customWidget.start();
+    }
+
+    @Override
+    protected void onStop() {
+        if (customWidget != null) customWidget.stop();
+        super.onStop();
     }
 
     @Override
@@ -315,6 +328,8 @@ public class MainActivity extends Activity {
         applyV31();
         applyMedia();
         askDefaultHome();
+        scheduleHomeNotifs();
+        if (customWidget != null) customWidget.applyPos();
     }
 
     private void applyClockStyle() {
@@ -917,6 +932,7 @@ public class MainActivity extends Activity {
         if (dayView != null) dayView.setColor(main);
         if (clockText != null) clockText.setTone(main, !dark);
         refreshFavorites();
+        scheduleHomeNotifs();
     }
 
     /** clock block lamo bhayo bhane favourites list tala sarne (overlap nahune) */
@@ -954,6 +970,103 @@ public class MainActivity extends Activity {
         });
         applyTextTone();
         refreshInfoV12();
+    }
+
+    // ===== Step 37: home notification panel (top half) + custom widget =====
+    private HomeNotifs homeNotifs;
+    private CustomWidget customWidget;
+    private final Runnable homeNotifsRun = new Runnable() {
+        @Override
+        public void run() {
+            positionHomeNotifs();
+        }
+    };
+
+    private void setupV37() {
+        if (!prefs.getBoolean("v37", false)) {
+            // mathi aadha: notification + day/date/time, tala aadha: apps
+            prefs.edit().putBoolean("v37", true).putBoolean("showtop", true)
+                .putBoolean("home_notifs", true).putFloat("fy", 0.80f).apply();
+        }
+        homeNotifs = new HomeNotifs(this);
+        int idx = rootFrame.indexOfChild(clockBox) + 1;
+        rootFrame.addView(homeNotifs, idx, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP | Gravity.LEFT));
+        View.OnLayoutChangeListener lc = new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int l, int t, int r, int b,
+                                       int oldL, int oldT, int oldR, int oldB) {
+                scheduleHomeNotifs();
+            }
+        };
+        clockBox.addOnLayoutChangeListener(lc);
+        favoritesBox.addOnLayoutChangeListener(lc);
+        MediaNotifService.homeHook = new Runnable() {
+            @Override
+            public void run() {
+                positionHomeNotifs();
+            }
+        };
+        customWidget = new CustomWidget(this, rootFrame, prefs, homeNotifs);
+        customWidget.restore();
+        scheduleHomeNotifs();
+    }
+
+    /** clock / favourites ko jaga set bhaisakepachi notification panel rakhne */
+    private void scheduleHomeNotifs() {
+        if (homeNotifs == null) return;
+        rootFrame.removeCallbacks(homeNotifsRun);
+        rootFrame.postDelayed(homeNotifsRun, 150);
+    }
+
+    private void positionHomeNotifs() {
+        if (homeNotifs == null || clockBox.getWidth() == 0) return;
+        if (!prefs.getBoolean("home_notifs", true)) {
+            homeNotifs.setVisibility(View.GONE);
+            return;
+        }
+        homeNotifs.setVisibility(View.VISIBLE);
+        float x = clockBox.getX() + dp(8);
+        float y = clockBox.getY() + clockBox.getHeight() + dp(4);
+        float bottom = y + dp(46) * 4;
+        if (favoritesBox.getHeight() > 0) bottom = favoritesBox.getY();
+        int rows = (int) ((bottom - y - dp(8)) / dp(46));
+        rows = Math.max(0, Math.min(5, rows));
+        homeNotifs.refresh(hasNotifAccess(), rows, homeTextColor());
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) homeNotifs.getLayoutParams();
+        int w = Math.max(dp(120), rootFrame.getWidth() - (int) x - dp(24));
+        if (lp.width != w) {
+            lp.width = w;
+            homeNotifs.setLayoutParams(lp);
+        }
+        homeNotifs.setX(x);
+        homeNotifs.setY(y);
+    }
+
+    private void showCustomWidgetMenu() {
+        if (customWidget == null) return;
+        if (!customWidget.has()) {
+            customWidget.pick();
+            return;
+        }
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("Custom widget")
+            .setItems(new String[] { "Change widget", "Move widget", "Remove widget" },
+                new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dd, int which) {
+                        if (which == 0) {
+                            customWidget.pick();
+                        } else if (which == 1) {
+                            startDrag(customWidget.getView(), "cw_x", "cw_y");
+                        } else {
+                            customWidget.remove();
+                        }
+                    }
+                })
+            .setNegativeButton("Cancel", null)
+            .show();
     }
 
     // ===== Step 13: Tinku widget sheet, clock styles, lock screen setup =====
@@ -1276,6 +1389,9 @@ public class MainActivity extends Activity {
             () -> { d.dismiss(); startDrag(clockBox, "cx", "cy"); }, null), rowLp());
         box.addView(widgetRow("\u25AE", "Show Battery Percentage", null, true, "showbat",
             null, () -> refreshInfoV12()), rowLp());
+        box.addView(widgetRow("\u25A4", "Show Notifications", "Top half of the home screen", true, "home_notifs",
+            () -> { if (!hasNotifAccess()) startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); },
+            () -> positionHomeNotifs()), rowLp());
 
         View gap = new View(this);
         box.addView(gap, new LinearLayout.LayoutParams(1, dp(12)));
@@ -1288,8 +1404,9 @@ public class MainActivity extends Activity {
         View gap2 = new View(this);
         box.addView(gap2, new LinearLayout.LayoutParams(1, dp(12)));
 
-        box.addView(widgetRow("\u229E", "Add Custom Widget", "Next step ma aaucha", false, null,
-            () -> Toast.makeText(this, "Add Custom Widget: next step ma", Toast.LENGTH_SHORT).show(), null), rowLp());
+        box.addView(widgetRow("\u229E", "Add Custom Widget",
+            customWidget != null && customWidget.has() ? "Change, move or remove" : "Pick any widget from your phone",
+            true, null, () -> { d.dismiss(); showCustomWidgetMenu(); }, null), rowLp());
         box.addView(widgetRow("\u25B7", "Show Media Widget", "Music play/pause (notification access chahincha)", true, "media",
             () -> { if (!hasNotifAccess()) startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); },
             () -> applyMedia()), rowLp());
@@ -2366,6 +2483,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (customWidget != null && customWidget.handleResult(req, res)) return;
         if (req != REQ_LOCKBG || res != RESULT_OK || data == null || data.getData() == null) return;
         try {
             java.io.InputStream in = getContentResolver().openInputStream(data.getData());
@@ -2632,6 +2750,7 @@ public class MainActivity extends Activity {
             dragTarget = null;
             Toast.makeText(this, "Position saved", Toast.LENGTH_SHORT).show();
             applyFavPos();
+            scheduleHomeNotifs();
             if (dragRefreshFav) {
                 dragRefreshFav = false;
                 refreshFavorites();
@@ -3906,6 +4025,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         stopMediaTick();
         MediaNotifService.hook = null;
+        MediaNotifService.homeHook = null;
         tinkuPause();
         tinkuSpeakShutdown();
         unregisterV7();

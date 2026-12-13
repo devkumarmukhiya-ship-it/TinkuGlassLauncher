@@ -30,6 +30,8 @@ public class MediaNotifService extends NotificationListenerService {
 
     /** App list ko notification badlida refresh */
     static volatile Runnable listHook;
+    /** Home screen ko notification panel refresh */
+    static volatile Runnable homeHook;
     private static final java.util.Map<String, StatusBarNotification> LATEST =
         new java.util.concurrent.ConcurrentHashMap<String, StatusBarNotification>();
 
@@ -52,6 +54,25 @@ public class MediaNotifService extends NotificationListenerService {
         }
         Runnable h = listHook;
         if (h != null) MAIN.post(h);
+        Runnable hh = homeHook;
+        if (hh != null) MAIN.post(hh);
+    }
+
+    /** Sabai bhanda naya notification haru (app anusar ek ek), yo launcher ko afnai bahek. */
+    static java.util.List<StatusBarNotification> recent(int max) {
+        java.util.List<StatusBarNotification> out = new java.util.ArrayList<StatusBarNotification>();
+        for (StatusBarNotification s : LATEST.values()) {
+            if ("com.tinku.glasslauncher".equals(s.getPackageName())) continue;
+            out.add(s);
+        }
+        java.util.Collections.sort(out, new java.util.Comparator<StatusBarNotification>() {
+            @Override
+            public int compare(StatusBarNotification a, StatusBarNotification b) {
+                return Long.compare(b.getPostTime(), a.getPostTime());
+            }
+        });
+        if (out.size() > max) return new java.util.ArrayList<StatusBarNotification>(out.subList(0, max));
+        return out;
     }
 
     @Override

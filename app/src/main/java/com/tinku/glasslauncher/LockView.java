@@ -307,9 +307,12 @@ public class LockView extends View {
         float cx = (w - (leftExt + rightExt)) / 2f + leftExt + dxF * w;
         float pillX = cx + R1;
 
+        // har number (00, 01, 02 ... 59) dekhaune: 5-5 ko gap hudaina
+        final float secStep = 9f;   // seconds wheel: ek number = 9 degree
+        final float minStep = 12f;  // minute wheel: ek number = 12 degree
         if (showSec) {
             for (int i = 0; i < 60; i++) {
-                float deg = wrap(i - sec) * 6f;
+                float deg = wrap(i - sec) * secStep;
                 if (Math.abs(deg) > 125f) continue;
                 double a = Math.toRadians(deg);
                 float cos = (float) Math.cos(a);
@@ -321,10 +324,10 @@ public class LockView extends View {
                 canvas.drawLine(cx + R3 * cos, cy - R3 * sin,
                     cx + (R3 + len) * cos, cy - (R3 + len) * sin, tickPaint);
             }
-            for (int v = 0; v < 60; v += 5) {
-                float deg = wrap(v - sec) * 6f;
+            for (int v = 0; v < 60; v++) {
+                float deg = wrap(v - sec) * secStep;
                 if (Math.abs(deg) > 110f) continue;
-                float alpha = Math.max(0.15f, 1f - Math.abs(deg) / 125f) * bandFade(deg, 15f);
+                float alpha = Math.max(0.15f, 1f - Math.abs(deg) / 125f) * bandFade(deg, 14f);
                 if (alpha <= 0f) continue;
                 double a = Math.toRadians(deg);
                 numPaint.setAlpha((int) (255 * alpha));
@@ -333,10 +336,10 @@ public class LockView extends View {
             }
         }
 
-        for (int v = 0; v < 60; v += 5) {
-            float deg = wrap(v - minF) * 6f;
+        for (int v = 0; v < 60; v++) {
+            float deg = wrap(v - minF) * minStep;
             if (Math.abs(deg) > 110f) continue;
-            float alpha = Math.max(0.15f, 1f - Math.abs(deg) / 125f) * bandFade(deg, 20f);
+            float alpha = Math.max(0.15f, 1f - Math.abs(deg) / 125f) * bandFade(deg, 16f);
             if (alpha <= 0f) continue;
             double a = Math.toRadians(deg);
             numPaint.setAlpha((int) (255 * alpha));
