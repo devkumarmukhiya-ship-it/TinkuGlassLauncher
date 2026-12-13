@@ -291,7 +291,7 @@ public class LockView extends View {
         float R1 = w * 0.18f * sc;
         float R2 = w * 0.25f * sc;
         float R3 = w * 0.29f * sc;
-        float pillW = w * 0.19f * sc;
+        float pillW = w * 0.25f * sc;
         float pillH = w * 0.092f * sc;
         float cy = h * cyF;
         hourPaint.setTextSize(w * 0.125f * sc);
@@ -307,49 +307,74 @@ public class LockView extends View {
         float cx = (w - (leftExt + rightExt)) / 2f + leftExt + dxF * w;
         float pillX = cx + R1;
 
-        // har number (00, 01, 02 ... 59) dekhaune: 5-5 ko gap hudaina
-        final float secStep = 9f;   // seconds wheel: ek number = 9 degree
-        final float minStep = 12f;  // minute wheel: ek number = 12 degree
+        // Reference jastai: numbers 5-5 ma (pill bata tadha jada sano + halka), har 1 ko tick
+        final float baseNum = w * 0.03f * sc;
+        float Rm = R1 + w * 0.026f * sc;  // minute ticks ko radius (numbers bahira)
         if (showSec) {
             for (int i = 0; i < 60; i++) {
-                float deg = wrap(i - sec) * secStep;
-                if (Math.abs(deg) > 125f) continue;
+                float deg = wrap(i - sec) * 6f;
+                if (Math.abs(deg) > 125f || Math.abs(deg) < 11f) continue;
                 double a = Math.toRadians(deg);
                 float cos = (float) Math.cos(a);
                 float sin = (float) Math.sin(a);
                 boolean major = (i % 5 == 0);
-                float len = w * (major ? 0.014f : 0.007f) * sc;
+                float len = w * (major ? 0.016f : 0.008f) * sc;
                 float fade = Math.max(0.1f, 1f - Math.abs(deg) / 140f);
                 tickPaint.setAlpha((int) (255 * fade * (major ? 1f : 0.7f)));
                 canvas.drawLine(cx + R3 * cos, cy - R3 * sin,
                     cx + (R3 + len) * cos, cy - (R3 + len) * sin, tickPaint);
             }
-            for (int v = 0; v < 60; v++) {
-                float deg = wrap(v - sec) * secStep;
+            for (int v = 0; v < 60; v += 5) {
+                float deg = wrap(v - sec) * 6f;
                 if (Math.abs(deg) > 110f) continue;
-                float alpha = Math.max(0.15f, 1f - Math.abs(deg) / 125f) * bandFade(deg, 14f);
+                float alpha = Math.max(0.15f, 1f - Math.abs(deg) / 125f) * bandFade(deg, 15f);
                 if (alpha <= 0f) continue;
                 double a = Math.toRadians(deg);
+                numPaint.setTextSize(baseNum * Math.max(0.6f, 1f - Math.abs(deg) / 200f));
                 numPaint.setAlpha((int) (255 * alpha));
                 canvas.drawText(two(v), cx + R2 * (float) Math.cos(a),
                     centerBaseline(numPaint, cy - R2 * (float) Math.sin(a)), numPaint);
             }
         }
 
-        for (int v = 0; v < 60; v++) {
-            float deg = wrap(v - minF) * minStep;
+        // minute wheel: har 1 ko tick (5-5 ma lamo) + 5-5 ko number
+        for (int i = 0; i < 60; i++) {
+            float deg = wrap(i - minF) * 6f;
+            if (Math.abs(deg) > 125f || Math.abs(deg) < 11f) continue;
+            double a = Math.toRadians(deg);
+            float cos = (float) Math.cos(a);
+            float sin = (float) Math.sin(a);
+            boolean major = (i % 5 == 0);
+            float len = w * (major ? 0.014f : 0.007f) * sc;
+            float fade = Math.max(0.1f, 1f - Math.abs(deg) / 140f);
+            tickPaint.setAlpha((int) (255 * fade * (major ? 1f : 0.7f)));
+            canvas.drawLine(cx + Rm * cos, cy - Rm * sin,
+                cx + (Rm + len) * cos, cy - (Rm + len) * sin, tickPaint);
+        }
+        for (int v = 0; v < 60; v += 5) {
+            float deg = wrap(v - minF) * 6f;
             if (Math.abs(deg) > 110f) continue;
-            float alpha = Math.max(0.15f, 1f - Math.abs(deg) / 125f) * bandFade(deg, 16f);
+            float alpha = Math.max(0.15f, 1f - Math.abs(deg) / 125f) * bandFade(deg, 20f);
             if (alpha <= 0f) continue;
             double a = Math.toRadians(deg);
+            numPaint.setTextSize(baseNum * Math.max(0.6f, 1f - Math.abs(deg) / 200f));
             numPaint.setAlpha((int) (255 * alpha));
             canvas.drawText(two(v), cx + R1 * (float) Math.cos(a),
                 centerBaseline(numPaint, cy - R1 * (float) Math.sin(a)), numPaint);
         }
+        numPaint.setTextSize(baseNum);
 
+        // pill: minute (thulo) + second (sano, halka, dahine)
         rect.set(pillX - pillW / 2f, cy - pillH / 2f, pillX + pillW / 2f, cy + pillH / 2f);
         canvas.drawRoundRect(rect, pillH / 2f, pillH / 2f, pillPaint);
-        canvas.drawText(two(min), pillX, centerBaseline(pillText, cy), pillText);
+        pillText.setAlpha(255);
+        canvas.drawText(two(min), pillX - pillW * 0.2f, centerBaseline(pillText, cy), pillText);
+        float pillSecSize = pillText.getTextSize();
+        pillText.setTextSize(pillSecSize * 0.52f);
+        pillText.setAlpha(150);
+        canvas.drawText(two((int) sec), pillX + pillW * 0.27f, centerBaseline(pillText, cy), pillText);
+        pillText.setTextSize(pillSecSize);
+        pillText.setAlpha(255);
 
         canvas.drawText(two(hour), cx, centerBaseline(hourPaint, cy), hourPaint);
 
