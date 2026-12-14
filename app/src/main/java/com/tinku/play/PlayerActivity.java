@@ -1,5 +1,7 @@
 package com.tinku.play;
 
+import com.tinku.glasslauncher.R;
+
 import android.app.*;
 import android.content.*;
 import android.content.pm.ActivityInfo;

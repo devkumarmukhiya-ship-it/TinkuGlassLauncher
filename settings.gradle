@@ -15,4 +15,3 @@ dependencyResolutionManagement {
 rootProject.name = "TinkuGlassLauncher"
 include ':app'
 
-include ':play'
