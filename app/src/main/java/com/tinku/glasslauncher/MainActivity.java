@@ -416,6 +416,16 @@ public class MainActivity extends Activity {
         rootFrame.addView(dayView, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.TOP | Gravity.LEFT));
+        // user le sarayeko THURSDAY page ko jaga (long press + drag)
+        dayView.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int l, int t, int r, int b,
+                                       int oldL, int oldT, int oldR, int oldB) {
+                if ((r - l) != (oldR - oldL) || (b - t) != (oldB - oldT)) {
+                    if (prefs.contains("dpx")) applyPos(dayView, "dpx", "dpy", 0f, 0f);
+                }
+            }
+        });
         View.OnClickListener dayClick = new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -996,6 +1006,228 @@ public class MainActivity extends Activity {
         });
         applyTextTone();
         refreshInfoV12();
+    }
+
+    // ===== Step 38: long press + drag (kunai pani app / clock / THURSDAY / widget jahan pani sarne) =====
+    private final android.os.Handler liveHandler = new android.os.Handler(Looper.getMainLooper());
+    private View liveCand = null;       // finger tala ko view
+    private View liveTarget = null;     // sarne view (position save garne)
+    private String liveKx = "";
+    private String liveKy = "";
+    private boolean liveArmed = false;  // long press bhaisakyo
+    private boolean liveMoving = false; // finger sarna thalyo
+    private boolean liveCancelling = false;
+    private boolean liveConverted = false;
+    private float liveDownX;
+    private float liveDownY;
+    private float liveOffX;
+    private float liveOffY;
+    private final Runnable liveArmRun = new Runnable() {
+        @Override
+        public void run() {
+            liveArm();
+        }
+    };
+
+    private boolean liveHit(View v, float x, float y) {
+        if (v == null || !v.isShown() || v.getAlpha() < 0.1f || v.getWidth() == 0) return false;
+        int[] l = new int[2];
+        v.getLocationOnScreen(l);
+        return x >= l[0] && x <= l[0] + v.getWidth() && y >= l[1] && y <= l[1] + v.getHeight();
+    }
+
+    /** finger ko tala kun view sarna milchha? (target + save garne key set garchha) */
+    private View liveFind(float x, float y) {
+        if (dayOpen && liveHit(dayView, x, y)) {
+            liveKx = "dpx";
+            liveKy = "dpy";
+            liveTarget = dayView;
+            return dayView;
+        }
+        if (customWidget != null && customWidget.has() && liveHit(customWidget.getView(), x, y)) {
+            liveKx = "cw_x";
+            liveKy = "cw_y";
+            liveTarget = customWidget.getView();
+            return liveTarget;
+        }
+        for (int i = floatingFavs.size() - 1; i >= 0; i--) {
+            View r = floatingFavs.get(i);
+            if (r.getTag() instanceof ResolveInfo && liveHit(r, x, y)) {
+                String pkg = ((ResolveInfo) r.getTag()).activityInfo.packageName;
+                liveKx = "fpx:" + pkg;
+                liveKy = "fpy:" + pkg;
+                liveTarget = r;
+                return r;
+            }
+        }
+        for (int i = 0; i < favoritesBox.getChildCount(); i++) {
+            View c = favoritesBox.getChildAt(i);
+            if (c.getTag() instanceof ResolveInfo) {
+                if (liveHit(c, x, y)) return liveFavRow(c);
+            } else if (c instanceof ViewGroup) {
+                ViewGroup g = (ViewGroup) c;
+                for (int j = 0; j < g.getChildCount(); j++) {
+                    View r = g.getChildAt(j);
+                    if (r.getTag() instanceof ResolveInfo && liveHit(r, x, y)) return liveFavRow(r);
+                }
+            }
+        }
+        if (!dayOpen && liveHit(clockBox, x, y)) {
+            liveKx = "cx";
+            liveKy = "cy";
+            liveTarget = clockBox;
+            return clockBox;
+        }
+        return null;
+    }
+
+    private View liveFavRow(View row) {
+        if (isFavLine()) {
+            liveKx = "fx";
+            liveKy = "fy";
+            liveTarget = favoritesBox;
+        } else {
+            String pkg = ((ResolveInfo) row.getTag()).activityInfo.packageName;
+            liveKx = "fpx:" + pkg;
+            liveKy = "fpy:" + pkg;
+            liveTarget = row;
+        }
+        return row;
+    }
+
+    private boolean liveHomeIdle() {
+        if (dragMode || isDrawerOpen()) return false;
+        if (searchOverlay.getVisibility() == View.VISIBLE) return false;
+        return lockView == null || lockView.getVisibility() != View.VISIBLE;
+    }
+
+    private void liveReset() {
+        liveHandler.removeCallbacks(liveArmRun);
+        liveCand = null;
+        liveTarget = null;
+        liveArmed = false;
+        liveMoving = false;
+        liveConverted = false;
+    }
+
+    private void liveArm() {
+        if (liveCand == null) return;
+        liveArmed = true;
+        rootFrame.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        // bachchha view haru lai touch cancel (click / menu nakhulos)
+        long now = android.os.SystemClock.uptimeMillis();
+        MotionEvent c = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, liveDownX, liveDownY, 0);
+        liveCancelling = true;
+        try {
+            dispatchTouchEvent(c);
+        } finally {
+            liveCancelling = false;
+            c.recycle();
+        }
+    }
+
+    private boolean liveHandleTouch(MotionEvent e) {
+        int a = e.getActionMasked();
+        float slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+        if (liveArmed) {
+            if (a == MotionEvent.ACTION_MOVE) {
+                if (!liveMoving && Math.hypot(e.getRawX() - liveDownX, e.getRawY() - liveDownY) > slop) {
+                    liveMoving = true;
+                    liveBegin();
+                }
+                if (liveMoving) liveMove(e);
+                return true;
+            }
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                if (liveMoving) {
+                    liveFinish();
+                } else if (a == MotionEvent.ACTION_UP && liveCand != null) {
+                    liveCand.performLongClick(); // sarena bhane purano menu
+                }
+                liveReset();
+            }
+            return true;
+        }
+        if (a == MotionEvent.ACTION_DOWN) {
+            liveReset();
+            if (!liveHomeIdle()) return false;
+            View c = liveFind(e.getRawX(), e.getRawY());
+            if (c != null) {
+                liveCand = c;
+                liveDownX = e.getRawX();
+                liveDownY = e.getRawY();
+                liveHandler.postDelayed(liveArmRun,
+                    (long) (android.view.ViewConfiguration.getLongPressTimeout() * 0.8f));
+            }
+            return false;
+        }
+        if (liveCand != null) {
+            if (a == MotionEvent.ACTION_MOVE) {
+                if (Math.hypot(e.getRawX() - liveDownX, e.getRawY() - liveDownY) > slop) liveReset();
+            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL
+                || a == MotionEvent.ACTION_POINTER_DOWN) {
+                liveReset();
+            }
+        }
+        return false;
+    }
+
+    private void liveBegin() {
+        View t = liveTarget;
+        if (t == null) return;
+        int[] l = new int[2];
+        t.getLocationOnScreen(l);
+        liveOffX = liveDownX - l[0];
+        liveOffY = liveDownY - l[1];
+        // favourite list ko app: alag gareer swatantra banaune
+        if (t.getParent() != rootFrame && t.getTag() instanceof ResolveInfo) {
+            ResolveInfo info = (ResolveInfo) t.getTag();
+            String pkg = info.activityInfo.packageName;
+            int[] fl = new int[2];
+            rootFrame.getLocationOnScreen(fl);
+            int w = rootFrame.getWidth();
+            int h = rootFrame.getHeight();
+            int vw = t.getWidth();
+            int vh = t.getHeight();
+            float nx = l[0] - fl[0];
+            float ny = l[1] - fl[1];
+            prefs.edit()
+                .putFloat(liveKx, (w - vw) > 0 ? nx / (w - vw) : 0f)
+                .putFloat(liveKy, (h - vh) > 0 ? ny / (h - vh) : 0f).apply();
+            ((ViewGroup) t.getParent()).removeView(t);
+            addFloatingFav(t, pkg);
+            t.setTranslationX(nx);
+            t.setTranslationY(ny);
+            liveConverted = true;
+        }
+    }
+
+    private void liveMove(MotionEvent e) {
+        View t = liveTarget;
+        if (t == null) return;
+        int[] loc = new int[2];
+        rootFrame.getLocationOnScreen(loc);
+        float nx = e.getRawX() - loc[0] - liveOffX;
+        float ny = e.getRawY() - loc[1] - liveOffY;
+        nx = Math.max(0, Math.min(nx, rootFrame.getWidth() - t.getWidth()));
+        ny = Math.max(0, Math.min(ny, rootFrame.getHeight() - t.getHeight()));
+        t.setX(nx);
+        t.setY(ny);
+    }
+
+    private void liveFinish() {
+        View t = liveTarget;
+        if (t == null) return;
+        int w = rootFrame.getWidth();
+        int h = rootFrame.getHeight();
+        int vw = t.getWidth();
+        int vh = t.getHeight();
+        float fx = (w - vw) > 0 ? t.getX() / (w - vw) : 0f;
+        float fy = (h - vh) > 0 ? t.getY() / (h - vh) : 0f;
+        prefs.edit().putFloat(liveKx, fx).putFloat(liveKy, fy).apply();
+        applyFavPos();
+        scheduleHomeNotifs();
+        if (liveConverted) refreshFavorites();
     }
 
     // ===== Step 37: home notification panel (top half) + custom widget =====
@@ -2792,10 +3024,12 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
+        if (liveCancelling) return super.dispatchTouchEvent(e);
         if (dragMode && dragTarget != null) {
             handleDrag(e);
             return true;
         }
+        if (liveHandleTouch(e)) return true;
         if (gestures != null) gestures.onTouchEvent(e);
         return super.dispatchTouchEvent(e);
     }
@@ -3647,6 +3881,7 @@ public class MainActivity extends Activity {
             if (!favs.contains(pkg)) continue;
 
             final LinearLayout row = new LinearLayout(this);
+            row.setTag(info);
             ImageView iv = new ImageView(this);
             iv.setImageDrawable(AppAdapter.iconOf(this, info));
             int isz = horiz ? iconPx : dp(38);
