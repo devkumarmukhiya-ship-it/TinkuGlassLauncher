@@ -407,12 +407,7 @@ public class MainActivity extends Activity {
         // ubho THURSDAY (clock ma tap garda)
         dayView = new DayPanel(this);
         dayView.setVisibility(View.GONE);
-        dayView.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                toggleDay();
-            }
-        });
+        // THURSDAY page: tap bata hoina, left / right slide bata badlinchha
         rootFrame.addView(dayView, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.TOP | Gravity.LEFT));
@@ -538,6 +533,7 @@ public class MainActivity extends Activity {
         dayView.setDate(new java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.ENGLISH).format(now));
         int mode = !prefs.getBoolean("home_notifs", true) ? DayPanel.N_OFF
             : (hasNotifAccess() ? DayPanel.N_LIST : DayPanel.N_NO_ACCESS);
+        dayView.setScale(prefs.getFloat("day_scale", 1f));
         dayView.setNotifs(mode, MediaNotifService.recent(5));
     }
 
@@ -851,15 +847,11 @@ public class MainActivity extends Activity {
                 float hx = e2.getX() - e1.getX();
                 float hy = e2.getY() - e1.getY();
                 if (Math.abs(hx) > dp(90) && Math.abs(hx) > Math.abs(hy) * 1.5f) {
-                    if (hx < 0 && !dayOpen) {
-                        toggleDay();
-                        return true;
-                    }
-                    if (hx > 0 && dayOpen) {
-                        toggleDay();
-                        return true;
-                    }
-                    return false;
+                    // app ko row bata suru bhayeko right swipe: app popup ko lagi chhodne
+                    if (liveHitFavRow(e1.getRawX(), e1.getRawY())) return false;
+                    // left wa right jata swipe garyo pani page badlinchha
+                    toggleDay();
+                    return true;
                 }
                 if (!prefs.getBoolean("gestures", false)) return false;
                 float dy = e2.getY() - e1.getY();
@@ -1093,6 +1085,24 @@ public class MainActivity extends Activity {
             liveTarget = row;
         }
         return row;
+    }
+
+    private boolean liveHitFavRow(float x, float y) {
+        for (int i = 0; i < floatingFavs.size(); i++) {
+            if (liveHit(floatingFavs.get(i), x, y)) return true;
+        }
+        for (int i = 0; i < favoritesBox.getChildCount(); i++) {
+            View c = favoritesBox.getChildAt(i);
+            if (c.getTag() instanceof ResolveInfo) {
+                if (liveHit(c, x, y)) return true;
+            } else if (c instanceof ViewGroup) {
+                ViewGroup g = (ViewGroup) c;
+                for (int j = 0; j < g.getChildCount(); j++) {
+                    if (liveHit(g.getChildAt(j), x, y)) return true;
+                }
+            }
+        }
+        return false;
     }
 
     private boolean liveHomeIdle() {
@@ -1648,6 +1658,8 @@ public class MainActivity extends Activity {
             }), rowLp());
         box.addView(widgetRow("\u2195", "Move Widget", null, true, null,
             () -> { d.dismiss(); startDrag(clockBox, "cx", "cy"); }, null), rowLp());
+        box.addView(widgetRow("\u2922", "Day page size", "THURSDAY page: sano / thulo", true, null,
+            () -> { d.dismiss(); showDaySize(); }, null), rowLp());
         box.addView(widgetRow("\u25AE", "Show Battery Percentage", null, true, "showbat",
             null, () -> refreshInfoV12()), rowLp());
         box.addView(widgetRow("\u25A4", "Show Notifications", "Top half of the home screen", true, "home_notifs",
@@ -3124,6 +3136,26 @@ public class MainActivity extends Activity {
                 }
             }
         });
+    }
+
+    private void showDaySize() {
+        android.widget.SeekBar sb = new android.widget.SeekBar(this);
+        sb.setMax(120); // 50% dekhi 170%
+        sb.setProgress(Math.round(prefs.getFloat("day_scale", 1f) * 100) - 50);
+        sb.setPadding(dp(24), dp(20), dp(24), dp(20));
+        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(android.widget.SeekBar s, int p, boolean user) {
+                prefs.edit().putFloat("day_scale", (p + 50) / 100f).apply();
+                if (dayView != null) {
+                    dayView.setScale((p + 50) / 100f);
+                    if (!dayOpen) toggleDay();
+                }
+            }
+            public void onStartTrackingTouch(android.widget.SeekBar s) {}
+            public void onStopTrackingTouch(android.widget.SeekBar s) {}
+        });
+        new android.app.AlertDialog.Builder(this).setTitle("Day page size (sano / thulo)")
+            .setView(sb).setPositiveButton("OK", null).show();
     }
 
     private void showClockSize() {
