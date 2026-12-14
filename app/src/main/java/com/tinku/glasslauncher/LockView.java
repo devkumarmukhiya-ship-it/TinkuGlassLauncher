@@ -346,7 +346,7 @@ public class LockView extends View {
         float cx = (w - (leftExt + rightExt)) / 2f + leftExt + dxF * w;
         float pillX = cx + pillOff;
 
-        float Rm = R1 + w * 0.026f * sc;  // minute ticks ko radius (numbers bahira)
+        float Rm = R1 + w * 0.040f * sc;  // minute ticks ko radius (numbers bahira)
         // pill ko najik ticks / numbers lukaune kon (pill ko size anusar)
         float skipM = (float) Math.toDegrees(Math.asin(Math.min(1f, (pillH / 2f + dp(2)) / Rm)));
         float skipS = (float) Math.toDegrees(Math.asin(Math.min(1f, (pillH / 2f + dp(2)) / R3)));
@@ -371,7 +371,7 @@ public class LockView extends View {
                 float minorLen = w * 0.008f * sc * sLenS;
                 float len = major ? w * 0.016f * sc * sLenS : minorLen;
                 float outer = R3 + minorLen;
-                float inner = Math.max(outer - len, R2 + baseNum * 0.9f);
+                float inner = Math.max(outer - len, R2 + baseNum * 0.65f);
                 float fade = Math.max(0.1f, 1f - Math.abs(deg) / 140f);
                 tickPaint.setColor(cSt);
                 tickPaint.setAlpha((int) (255 * fade * (major ? 1f : 0.7f)));
@@ -404,7 +404,7 @@ public class LockView extends View {
             float minorLen = w * 0.007f * sc * mLenS;
             float len = major ? w * 0.014f * sc * mLenS : minorLen;
             float outer = Rm + minorLen;
-            float inner = Math.max(outer - len, R1 + baseNum * 0.9f);
+            float inner = Math.max(outer - len, R1 + baseNum * 0.65f);
             float fade = Math.max(0.1f, 1f - Math.abs(deg) / 140f);
             tickPaint.setColor(cMt);
             tickPaint.setAlpha((int) (255 * fade * (major ? 1f : 0.7f)));
