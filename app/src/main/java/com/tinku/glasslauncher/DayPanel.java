@@ -26,18 +26,32 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Home ko dosro page: ubho thulo THURSDAY, tyo ko dahine pattti sano ubho notification text,
- * tala ma notification gareko app ko icon. Left/right slide garera clock sanga badlinchha.
+ * Home ko dosro page: mathi second sahit chalne ghadi, tala ubho thulo THURSDAY, tyo ko dahine
+ * pattti notification ko list (icon + text). Left/right slide garera clock sanga badlinchha.
  */
 public class DayPanel extends View {
     public static final int N_OFF = 0, N_NO_ACCESS = 1, N_LIST = 2;
-    private static final int MAX_TEXT = 3;
+    private static final int MAX_ROWS = 5;
 
     private final TextPaint big = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint small = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint small2 = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint tiny = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint time = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF timeRect = new RectF();
+    private float timeScale = 1f;
+    private int timeColor = 0; // 0 = page ko rang
+    private Runnable timeClick;
+    private boolean onScreen = false;
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            if (!onScreen) return;
+            invalidate();
+            postDelayed(this, 1000 - System.currentTimeMillis() % 1000);
+        }
+    };
     private String text = "";
     private String dateText = "";
     private int color = Color.WHITE;
@@ -51,8 +65,6 @@ public class DayPanel extends View {
     private float downX;
     private float downY;
     private float scale = 1f;
-    private final List<String> iconPkgs = new ArrayList<String>();
-    private final List<PendingIntent> iconPis = new ArrayList<PendingIntent>();
 
     public DayPanel(Context c) {
         super(c);
@@ -62,15 +74,20 @@ public class DayPanel extends View {
         tiny.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tiny.setLetterSpacing(0.12f);
         line.setStrokeCap(Paint.Cap.ROUND);
+        time.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        time.setFontFeatureSettings("tnum");
         applySizes();
         setClickable(true);
     }
 
     private void applySizes() {
         big.setTextSize(sp(46));
-        small.setTextSize(sp(10));
-        small2.setTextSize(sp(10));
+        small.setTextSize(sp(13));
+        small2.setTextSize(sp(11));
         tiny.setTextSize(sp(8));
+        // time ko size page size bhanda chhuttai
+        time.setTextSize(timeScale * TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 34,
+            getResources().getDisplayMetrics()));
     }
 
     /** THURSDAY page ko size (0.5 - 1.6) */
@@ -107,18 +124,31 @@ public class DayPanel extends View {
         invalidate();
     }
 
+    /** ghadi ko size (0.5 - 2.5) ra rang (0 = page ko rang) */
+    public void setTimeStyle(float s, int c) {
+        timeScale = Math.max(0.5f, Math.min(2.5f, s));
+        timeColor = c;
+        applySizes();
+        requestLayout();
+        invalidate();
+    }
+
+    public void setOnTimeClick(Runnable r) {
+        timeClick = r;
+    }
+
+    /** page dekhiyeko bela matra second chalne */
+    @Override
+    public void onVisibilityAggregated(boolean isVisible) {
+        super.onVisibilityAggregated(isVisible);
+        onScreen = isVisible;
+        removeCallbacks(tick);
+        if (isVisible) post(tick);
+    }
+
     public void setNotifs(int m, List<StatusBarNotification> list) {
         mode = m;
         notifs = list == null ? new ArrayList<StatusBarNotification>() : list;
-        iconPkgs.clear();
-        iconPis.clear();
-        for (int i = 0; i < notifs.size(); i++) {
-            StatusBarNotification sn = notifs.get(i);
-            if (iconPkgs.contains(sn.getPackageName())) continue;
-            iconPkgs.add(sn.getPackageName());
-            Notification nt = sn.getNotification();
-            iconPis.add(nt == null ? null : nt.contentIntent);
-        }
         requestLayout();
         invalidate();
     }
@@ -133,9 +163,19 @@ public class DayPanel extends View {
         return fm.descent - fm.ascent;
     }
 
-    private float lineH() {
-        Paint.FontMetrics fm = small.getFontMetrics();
+    private float height(Paint p) {
+        Paint.FontMetrics fm = p.getFontMetrics();
         return fm.descent - fm.ascent;
+    }
+
+    private String timeText() {
+        String f = android.text.format.DateFormat.is24HourFormat(getContext()) ? "HH:mm:ss" : "h:mm:ss";
+        return new java.text.SimpleDateFormat(f, java.util.Locale.ENGLISH).format(new java.util.Date());
+    }
+
+    /** mathi ko ghadi le linay ucchai */
+    float headerH() {
+        return height(time) + dp(8);
     }
 
     private float col2X() {
@@ -146,53 +186,30 @@ public class DayPanel extends View {
         return col2X() + thick() + dp(10);
     }
 
-    private float blockW() {
-        return 2 * lineH() + dp(2);
+    private float iconSize() {
+        return dp(30);
     }
 
-    private int blocks() {
-        if (mode == N_OFF) return 0;
-        if (mode == N_NO_ACCESS) return 1;
-        return Math.max(1, Math.min(MAX_TEXT, notifs.size()));
+    private float rowH() {
+        return Math.max(iconSize(), height(small) + height(small2)) + dp(3);
     }
 
-    private float notifW() {
-        int n = blocks();
-        return n == 0 ? 0f : n * blockW() + (n - 1) * dp(8);
+    /** notification line ko chaudai: screen bhanda bahira najaos (dahine A-Z bar lai jaga) */
+    private float rowW() {
+        float screen = getResources().getDisplayMetrics().widthPixels;
+        float room = screen - col3X() - dp(70);
+        return Math.max(dp(110), Math.min(dp(230), room));
     }
 
-    private boolean hasIcons() {
-        return mode == N_LIST && !iconPkgs.isEmpty();
-    }
-
-    private static final int ICON_COLS = 4;
-
-    private int iconRows() {
-        return hasIcons() ? (iconPkgs.size() + ICON_COLS - 1) / ICON_COLS : 0;
-    }
-
-    private float iconCell() {
-        return dp(28);
-    }
-
-    /** icon haru ko tala-dahine (MONDAY ko dahine) ko area ko ucchai */
-    private float iconAreaH() {
-        return iconRows() * iconCell();
-    }
-
-    /** notification text ko lagi mathi ko area (nilo kotha): icon area bhanda mathi matra */
-    private float textRegion() {
-        float r = textLen() - (hasIcons() ? iconAreaH() + dp(10) : 0f);
-        return Math.max(dp(110), r);
+    private int rows() {
+        return mode == N_LIST ? Math.min(MAX_ROWS, notifs.size()) : 0;
     }
 
     @Override
     protected void onMeasure(int wSpec, int hSpec) {
-        float w = col3X() + notifW() + dp(4);
-        if (hasIcons()) {
-            w = Math.max(w, col3X() + Math.min(ICON_COLS, iconPkgs.size()) * iconCell() + dp(4));
-        }
-        float h = Math.max(textLen(), textRegion() + (hasIcons() ? iconAreaH() + dp(10) : 0f)) + dp(4);
+        float w = col3X() + (mode == N_OFF ? 0f : rowW()) + dp(4);
+        w = Math.max(w, time.measureText("88:88:88") + dp(8));
+        float h = headerH() + Math.max(textLen(), rows() * rowH()) + dp(4);
         setMeasuredDimension((int) Math.ceil(w), (int) Math.ceil(h));
     }
 
@@ -234,11 +251,25 @@ public class DayPanel extends View {
         c.restore();
     }
 
+    private void flat(Canvas c, String s, TextPaint p, float x, float top, float width, int alpha) {
+        p.setColor(color);
+        p.setAlpha(alpha);
+        String t = TextUtils.ellipsize(s, p, width, TextUtils.TruncateAt.END).toString();
+        c.drawText(t, x, top - p.getFontMetrics().ascent, p);
+    }
+
     // ---------- draw ----------
     @Override
     protected void onDraw(Canvas canvas) {
         float len = textLen();
-        float bottom = len + dp(2);
+        float top = headerH();
+        float bottom = top + len + dp(2);
+
+        // mathi: ghanta : minute : second
+        String now = timeText();
+        time.setColor(timeColor != 0 ? timeColor : color);
+        canvas.drawText(now, dp(3), -time.getFontMetrics().ascent, time);
+        timeRect.set(0, 0, dp(6) + time.measureText(now), top);
 
         // ubho thulo din
         big.setColor(color);
@@ -252,62 +283,51 @@ public class DayPanel extends View {
         line.setColor(color);
         line.setAlpha(150);
         line.setStrokeWidth(dp(1.2f));
-        canvas.drawLine(dp(3), dp(2), dp(3), bottom, line);
+        canvas.drawLine(dp(3), top + dp(2), dp(3), bottom, line);
         rot(canvas, dateText, tiny, dp(8), bottom, len, 200);
 
-        // notification text: MONDAY ko dahine, mathi ko (nilo) kotha bhitra matra, ubho
+        // notification list: MONDAY ko dahine, favourites jastai icon + naam, satekai
         hitRects.clear();
         hitPis.clear();
         accessRect.setEmpty();
         float x = col3X();
-        float bw = blockW();
-        float tReg = textRegion();
-        float tBottom = tReg + dp(2);
+        float w = rowW();
+        float y = top + dp(2);
         if (mode == N_NO_ACCESS) {
-            rot(canvas, "Tap to allow notification access", small, x, tBottom, tReg, 210);
-            accessRect.set(x, tBottom - tReg, x + bw, tBottom);
+            flat(canvas, "Tap to allow notification access", small, x, y, w, 210);
+            accessRect.set(x, y, x + w, y + rowH());
+        } else if (mode == N_LIST && notifs.isEmpty()) {
+            flat(canvas, "No new notifications", small, x, y, w, 150);
         } else if (mode == N_LIST) {
-            if (notifs.isEmpty()) {
-                rot(canvas, "No new notifications", small, x, tBottom, tReg, 150);
-            } else {
-                int n = Math.min(MAX_TEXT, notifs.size());
-                for (int i = 0; i < n; i++) {
-                    StatusBarNotification s = notifs.get(i);
-                    Notification nt = s.getNotification();
-                    if (nt == null || nt.extras == null) continue;
-                    CharSequence title = nt.extras.getCharSequence(Notification.EXTRA_TITLE);
-                    CharSequence body = nt.extras.getCharSequence(Notification.EXTRA_TEXT);
-                    String l1 = appLabel(s.getPackageName()).toUpperCase(java.util.Locale.getDefault())
-                        + (title != null ? "  \u00b7  " + title : "");
-                    rot(canvas, l1, small, x, tBottom, tReg, 255);
-                    if (body != null && body.length() > 0) {
-                        rot(canvas, body.toString(), small2, x + lineH() + dp(2), tBottom, tReg, 175);
-                    }
-                    hitRects.add(new RectF(x, tBottom - tReg, x + bw, tBottom));
-                    hitPis.add(nt.contentIntent);
-                    x += bw + dp(8);
-                }
-            }
-        }
+            int sz = (int) iconSize();
+            float tx = x + sz + dp(8);
+            float tw = w - sz - dp(8);
+            for (int i = 0; i < rows(); i++) {
+                StatusBarNotification s = notifs.get(i);
+                Notification nt = s.getNotification();
+                if (nt == null || nt.extras == null) continue;
+                CharSequence title = nt.extras.getCharSequence(Notification.EXTRA_TITLE);
+                CharSequence body = nt.extras.getCharSequence(Notification.EXTRA_TEXT);
+                boolean two = body != null && body.length() > 0;
 
-        // notification gareka app ko icon: tala dahine (rato kotha), MONDAY ko tala ko barabar
-        if (hasIcons()) {
-            int sz = (int) dp(22);
-            float cell = iconCell();
-            for (int i = 0; i < iconPkgs.size(); i++) {
-                Drawable d = icon(iconPkgs.get(i));
-                if (d == null) continue;
-                int col = i % ICON_COLS;
-                int row = i / ICON_COLS;
-                float ix = col3X() + col * cell;
-                float iy = bottom - (row + 1) * cell + (cell - sz) / 2f;
-                d.setBounds(0, 0, sz, sz);
-                canvas.save();
-                canvas.translate(ix, iy);
-                d.draw(canvas);
-                canvas.restore();
-                hitRects.add(new RectF(ix, iy, ix + sz, iy + sz));
-                hitPis.add(iconPis.get(i));
+                Drawable d = icon(s.getPackageName());
+                if (d != null) {
+                    d.setBounds(0, 0, sz, sz);
+                    canvas.save();
+                    canvas.translate(x, y + (rowH() - sz) / 2f);
+                    d.draw(canvas);
+                    canvas.restore();
+                }
+                float block = height(small) + (two ? height(small2) : 0f);
+                float ty = y + (rowH() - block) / 2f;
+                String l1 = appLabel(s.getPackageName()) + (title != null ? "  \u00b7  " + title : "");
+                flat(canvas, l1, small, tx, ty, tw, 255);
+                if (two) {
+                    flat(canvas, body.toString().replace('\n', ' '), small2, tx, ty + height(small), tw, 175);
+                }
+                hitRects.add(new RectF(x, y, x + w, y + rowH()));
+                hitPis.add(nt.contentIntent);
+                y += rowH();
             }
         }
     }
@@ -322,6 +342,10 @@ public class DayPanel extends View {
             case MotionEvent.ACTION_UP: {
                 int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
                 if (Math.abs(e.getX() - downX) > slop || Math.abs(e.getY() - downY) > slop) return true;
+                if (timeClick != null && timeRect.contains(e.getX(), e.getY())) {
+                    timeClick.run();
+                    return true;
+                }
                 for (int i = 0; i < hitRects.size(); i++) {
                     if (hitRects.get(i).contains(e.getX(), e.getY())) {
                         PendingIntent pi = hitPis.get(i);

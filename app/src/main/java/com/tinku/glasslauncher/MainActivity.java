@@ -407,7 +407,14 @@ public class MainActivity extends Activity {
         // ubho THURSDAY (clock ma tap garda)
         dayView = new DayPanel(this);
         dayView.setVisibility(View.GONE);
-        // THURSDAY page: tap bata hoina, left / right slide bata badlinchha
+        // THURSDAY page: left / right slide bata matra badlinchha (afai badlidaina)
+        applyDayTimeStyle();
+        dayView.setOnTimeClick(new Runnable() {
+            @Override
+            public void run() {
+                showDayTime();
+            }
+        });
         rootFrame.addView(dayView, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.TOP | Gravity.LEFT));
@@ -424,7 +431,7 @@ public class MainActivity extends Activity {
         View.OnClickListener dayClick = new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                toggleDay();
+                if (!dayOpen) toggleDay();
             }
         };
         clockBox.setOnClickListener(dayClick);
@@ -445,7 +452,6 @@ public class MainActivity extends Activity {
                 if (lockDelayHandling()) return;
                 hideOverlay();
                 if (searchOverlay.getVisibility() == View.VISIBLE) hideSearch();
-                if (dayOpen) toggleDay();
                 lockView.showLock();
             }
         };
@@ -463,6 +469,16 @@ public class MainActivity extends Activity {
         pkgFilter.addAction(Intent.ACTION_PACKAGE_CHANGED);
         pkgFilter.addDataScheme("package");
         registerReceiver(pkgReceiver, pkgFilter);
+
+        // app feri khulda (restart / theme badlida) pani chhodeko page mai basne
+        if (prefs.getBoolean("day_open", false)) {
+            rootFrame.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (!dayOpen) toggleDay();
+                }
+            }, 300);
+        }
     }
 
     private BroadcastReceiver pkgReceiver;
@@ -500,7 +516,7 @@ public class MainActivity extends Activity {
         clockBox.animate().cancel();
         if (dayOpen) {
             dayOpen = false;
-            dayView.animate().alpha(0f).translationX(-dp(16)).setDuration(180)
+            dayView.animate().alpha(0f).setDuration(180)
                 .withEndAction(new Runnable() {
                     @Override
                     public void run() {
@@ -511,17 +527,69 @@ public class MainActivity extends Activity {
         } else {
             dayOpen = true;
             refreshDayPanel();
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) dayView.getLayoutParams();
-            lp.leftMargin = (int) clockBox.getX() + dp(2);
-            lp.topMargin = (int) clockBox.getY();
-            dayView.setLayoutParams(lp);
+            placeDayPanel();
             dayView.setAlpha(0f);
-            dayView.setTranslationX(-dp(16));
             dayView.setVisibility(View.VISIBLE);
-            dayView.animate().alpha(1f).translationX(0f).setDuration(240).start();
+            dayView.animate().alpha(1f).setDuration(240).start();
             clockBox.animate().alpha(0f).setDuration(200).start();
         }
+        prefs.edit().putBoolean("day_open", dayOpen).apply();
         updateDots();
+    }
+
+    /** user le sarayeko bhaye tyahi, natra clock ko jaga (ghadi MONDAY ko mathi parne gari) */
+    private void placeDayPanel() {
+        boolean moved = prefs.contains("dpx");
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) dayView.getLayoutParams();
+        lp.leftMargin = moved ? 0 : (int) clockBox.getX() + dp(2);
+        lp.topMargin = moved ? 0 : Math.max(0, (int) (clockBox.getY() - dayView.headerH()));
+        dayView.setLayoutParams(lp);
+        dayView.setTranslationX(0f);
+        dayView.setTranslationY(0f);
+        if (moved) applyPos(dayView, "dpx", "dpy", 0f, 0f);
+    }
+
+    private void applyDayTimeStyle() {
+        if (dayView == null) return;
+        dayView.setTimeStyle(prefs.getFloat("day_time_scale", 1f), prefs.getInt("day_time_color", 0));
+    }
+
+    /** THURSDAY page ko ghadi: sano / thulo ra rang */
+    private void showDayTime() {
+        if (!dayOpen) toggleDay();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(20), dp(24), dp(8));
+        android.widget.SeekBar sb = new android.widget.SeekBar(this);
+        sb.setMax(200); // 50% dekhi 250%
+        sb.setProgress(Math.round(prefs.getFloat("day_time_scale", 1f) * 100) - 50);
+        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(android.widget.SeekBar s, int p, boolean user) {
+                prefs.edit().putFloat("day_time_scale", (p + 50) / 100f).apply();
+                applyDayTimeStyle();
+            }
+            public void onStartTrackingTouch(android.widget.SeekBar s) {}
+            public void onStopTrackingTouch(android.widget.SeekBar s) {}
+        });
+        box.addView(sb, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        new android.app.AlertDialog.Builder(this).setTitle("Time size (sano / thulo)")
+            .setView(box)
+            .setPositiveButton("OK", null)
+            .setNeutralButton("Colour", new android.content.DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(android.content.DialogInterface di, int which) {
+                    ColorDialog.create(MainActivity.this, "Time colour", prefs.getInt("day_time_color", 0),
+                        new ColorDialog.Callback() {
+                            @Override
+                            public void onColor(int c) {
+                                prefs.edit().putInt("day_time_color", c).apply();
+                                applyDayTimeStyle();
+                            }
+                        }).show();
+                }
+            })
+            .show();
     }
 
     /** THURSDAY page: din, miti ra notification haru taja garne */
@@ -1373,7 +1441,7 @@ public class MainActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         textClock.setVisibility(View.GONE);
         clockText.setStyleIndex(prefs.getInt("clockstyle", 36));
-        clockText.setOnClickListener(v -> toggleDay());
+        clockText.setOnClickListener(v -> { if (!dayOpen) toggleDay(); });
         clockText.setOnLongClickListener(v -> clockBox.performLongClick());
         applyV13Align();
         applyTextTone();
@@ -1664,6 +1732,8 @@ public class MainActivity extends Activity {
             () -> { d.dismiss(); startDrag(clockBox, "cx", "cy"); }, null), rowLp());
         box.addView(widgetRow("\u2922", "Day page size", "THURSDAY page: sano / thulo", true, null,
             () -> { d.dismiss(); showDaySize(); }, null), rowLp());
+        box.addView(widgetRow("\u25F7", "Day page time", "Seconds wala ghadi: size ra colour", true, null,
+            () -> { d.dismiss(); showDayTime(); }, null), rowLp());
         box.addView(widgetRow("\u25AE", "Show Battery Percentage", null, true, "showbat",
             null, () -> refreshInfoV12()), rowLp());
         box.addView(widgetRow("\u25A4", "Show Notifications", "Top half of the home screen", true, "home_notifs",
