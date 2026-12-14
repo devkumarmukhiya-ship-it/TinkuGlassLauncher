@@ -346,7 +346,7 @@ public class MainActivity extends Activity {
 
     // ===== Step 7: lock screen, ubho weekday, video-style home =====
     private LockView lockView;
-    private DayView dayView;
+    private DayPanel dayView;
     private boolean dayOpen = false;
     private BroadcastReceiver screenReceiver;
 
@@ -405,7 +405,7 @@ public class MainActivity extends Activity {
         textDate.setFormat24Hour("d MMM yyyy");
 
         // ubho THURSDAY (clock ma tap garda)
-        dayView = new DayView(this);
+        dayView = new DayPanel(this);
         dayView.setVisibility(View.GONE);
         dayView.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -505,8 +505,7 @@ public class MainActivity extends Activity {
             clockBox.animate().alpha(1f).setDuration(220).start();
         } else {
             dayOpen = true;
-            dayView.setDay(new java.text.SimpleDateFormat("EEEE", java.util.Locale.ENGLISH)
-                .format(new java.util.Date()).toUpperCase(java.util.Locale.ENGLISH));
+            refreshDayPanel();
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) dayView.getLayoutParams();
             lp.leftMargin = (int) clockBox.getX() + dp(2);
             lp.topMargin = (int) clockBox.getY();
@@ -517,6 +516,19 @@ public class MainActivity extends Activity {
             dayView.animate().alpha(1f).translationX(0f).setDuration(240).start();
             clockBox.animate().alpha(0f).setDuration(200).start();
         }
+        updateDots();
+    }
+
+    /** THURSDAY page: din, miti ra notification haru taja garne */
+    private void refreshDayPanel() {
+        if (dayView == null) return;
+        java.util.Date now = new java.util.Date();
+        dayView.setDay(new java.text.SimpleDateFormat("EEEE", java.util.Locale.ENGLISH)
+            .format(now).toUpperCase(java.util.Locale.ENGLISH));
+        dayView.setDate(new java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.ENGLISH).format(now));
+        int mode = !prefs.getBoolean("home_notifs", true) ? DayPanel.N_OFF
+            : (hasNotifAccess() ? DayPanel.N_LIST : DayPanel.N_NO_ACCESS);
+        dayView.setNotifs(mode, MediaNotifService.recent(5));
     }
 
     private Drawable glassPanel(boolean blur) {
@@ -821,11 +833,25 @@ public class MainActivity extends Activity {
             @Override
             public boolean onFling(MotionEvent e1, MotionEvent e2, float vx, float vy) {
                 if (e1 == null || e2 == null) return false;
-                if (!prefs.getBoolean("gestures", false)) return false;
                 if (dragMode || isDrawerOpen()) return false;
                 if (searchOverlay.getVisibility() == View.VISIBLE) return false;
                 if (lockView != null && lockView.getVisibility() == View.VISIBLE) return false;
                 if (e1.getRawX() > getResources().getDisplayMetrics().widthPixels - dp(72)) return false;
+                // left / right slide: clock page <-> THURSDAY page
+                float hx = e2.getX() - e1.getX();
+                float hy = e2.getY() - e1.getY();
+                if (Math.abs(hx) > dp(90) && Math.abs(hx) > Math.abs(hy) * 1.5f) {
+                    if (hx < 0 && !dayOpen) {
+                        toggleDay();
+                        return true;
+                    }
+                    if (hx > 0 && dayOpen) {
+                        toggleDay();
+                        return true;
+                    }
+                    return false;
+                }
+                if (!prefs.getBoolean("gestures", false)) return false;
                 float dy = e2.getY() - e1.getY();
                 float dx = e2.getX() - e1.getX();
                 if (Math.abs(dy) < dp(120) || Math.abs(dy) < Math.abs(dx) * 1.5f) return false;
@@ -974,6 +1000,7 @@ public class MainActivity extends Activity {
 
     // ===== Step 37: home notification panel (top half) + custom widget =====
     private HomeNotifs homeNotifs;
+    private PageDots pageDots;
     private CustomWidget customWidget;
     private final Runnable homeNotifsRun = new Runnable() {
         @Override
@@ -991,6 +1018,10 @@ public class MainActivity extends Activity {
         homeNotifs = new HomeNotifs(this);
         int idx = rootFrame.indexOfChild(clockBox) + 1;
         rootFrame.addView(homeNotifs, idx, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP | Gravity.LEFT));
+        pageDots = new PageDots(this);
+        rootFrame.addView(pageDots, rootFrame.indexOfChild(clockBox) + 1, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.TOP | Gravity.LEFT));
         View.OnLayoutChangeListener lc = new View.OnLayoutChangeListener() {
@@ -1021,27 +1052,25 @@ public class MainActivity extends Activity {
     }
 
     private void positionHomeNotifs() {
-        if (homeNotifs == null || clockBox.getWidth() == 0) return;
-        if (!prefs.getBoolean("home_notifs", true)) {
-            homeNotifs.setVisibility(View.GONE);
+        if (homeNotifs == null) return;
+        // pura chaudai notification panel hataiyo: notification aba THURSDAY page ma matra
+        homeNotifs.setVisibility(View.GONE);
+        if (dayOpen) refreshDayPanel();
+        updateDots();
+    }
+
+    /** Favourites ko dahine pattti 2 wota dot: kun page ma chhau */
+    private void updateDots() {
+        if (pageDots == null) return;
+        if (favoritesBox.getHeight() <= 0) {
+            pageDots.setVisibility(View.GONE);
             return;
         }
-        homeNotifs.setVisibility(View.VISIBLE);
-        float x = clockBox.getX() + dp(8);
-        float y = clockBox.getY() + clockBox.getHeight() + dp(4);
-        float bottom = y + dp(46) * 4;
-        if (favoritesBox.getHeight() > 0) bottom = favoritesBox.getY();
-        int rows = (int) ((bottom - y - dp(8)) / dp(46));
-        rows = Math.max(0, Math.min(5, rows));
-        homeNotifs.refresh(hasNotifAccess(), rows, homeTextColor());
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) homeNotifs.getLayoutParams();
-        int w = Math.max(dp(120), rootFrame.getWidth() - (int) x - dp(24));
-        if (lp.width != w) {
-            lp.width = w;
-            homeNotifs.setLayoutParams(lp);
-        }
-        homeNotifs.setX(x);
-        homeNotifs.setY(y);
+        pageDots.setVisibility(View.VISIBLE);
+        pageDots.setColor(homeTextColor());
+        pageDots.setPage(dayOpen ? 1 : 0);
+        pageDots.setX(favoritesBox.getX() + favoritesBox.getWidth() + dp(14));
+        pageDots.setY(favoritesBox.getY() + dp(16));
     }
 
     private void showCustomWidgetMenu() {
@@ -1778,13 +1807,13 @@ public class MainActivity extends Activity {
         addTapRow(box, "Remove background photo", "Back to plain colour", () -> removeLockBg());
         addTapRow(box, "Background colour", "Used when no photo is set",
             () -> showColorPicker("Lock background colour", "lock_bgcolor", () -> {}));
-        addChoiceRow(box, "Show lock screen after screen off", "lock_delay", "0",
+        addPageChoiceRow(box, "Show lock screen after screen off", "lock_delay", "0",
             new String[] { "0", "5", "10", "15", "30", "60", "300", "1800", "-1" },
             new String[] { "Immediately", "After 5 seconds", "After 10 seconds", "After 15 seconds",
                 "After 30 seconds", "After 1 minute",
                 "After 5 minutes", "After 30 minutes", "Never (only at launch)" },
             () -> {});
-        addChoiceRow(box, "Lock after idle on home", "lock_idle", "0",
+        addPageChoiceRow(box, "Lock after idle on home", "lock_idle", "0",
             new String[] { "0", "5", "10", "30", "60", "120", "300" },
             new String[] { "Off", "5 seconds", "10 seconds", "30 seconds", "1 minute", "2 minutes", "5 minutes" },
             () -> scheduleIdleLock());
@@ -2937,6 +2966,124 @@ public class MainActivity extends Activity {
             g.setColor(on ? 0xFF00796B : 0xFFDDDDDD);
             chips.get(i).setBackground(g);
             chips.get(i).setTextColor(on ? 0xFFFFFFFF : 0xFF111111);
+        }
+    }
+
+    private String choiceName(String key, String def, String[] values, String[] names) {
+        String cur = prefs.getString(key, def);
+        for (int i = 0; i < values.length; i++) {
+            if (values[i].equals(cur)) return names[i];
+        }
+        return names[0];
+    }
+
+    /** Tap garyo bhane naya page khulchha (Android ko Screen timeout jastai), radio list sahit. */
+    private void addPageChoiceRow(LinearLayout box, final String label, final String key, final String def,
+                                  final String[] values, final String[] names, final Runnable onChange) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(0, dp(12), 0, dp(12));
+        TextView t = new TextView(this);
+        t.setText(label + "  \u203A");
+        t.setTextColor(0xFF111111);
+        t.setTextSize(18);
+        row.addView(t);
+        final TextView sub = new TextView(this);
+        sub.setText(choiceName(key, def, values, names));
+        sub.setTextColor(0xFF00695C);
+        sub.setTextSize(14);
+        row.addView(sub);
+        row.setOnClickListener(v -> showChoicePage(label, key, def, values, names, () -> {
+            sub.setText(choiceName(key, def, values, names));
+            if (onChange != null) onChange.run();
+        }));
+        box.addView(row, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private Drawable radioDrawable(boolean on) {
+        GradientDrawable outer = new GradientDrawable();
+        outer.setShape(GradientDrawable.OVAL);
+        outer.setColor(0x00000000);
+        outer.setStroke(dp(2), on ? 0xFFA6F5EA : 0xFFFFFFFF);
+        if (!on) return outer;
+        GradientDrawable inner = new GradientDrawable();
+        inner.setShape(GradientDrawable.OVAL);
+        inner.setColor(0xFFA6F5EA);
+        android.graphics.drawable.LayerDrawable ld =
+            new android.graphics.drawable.LayerDrawable(new Drawable[] { outer, inner });
+        ld.setLayerInset(1, dp(6), dp(6), dp(6), dp(6));
+        return ld;
+    }
+
+    private void showChoicePage(String title, final String key, String def, final String[] values,
+                                String[] names, final Runnable done) {
+        final Dialog d = new Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFF000000);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(16), dp(44), dp(16), dp(16));
+        TextView back = new TextView(this);
+        back.setText("\u2190");
+        back.setTextSize(28);
+        back.setTextColor(0xFFFFFFFF);
+        back.setPadding(dp(8), 0, dp(8), 0);
+        back.setOnClickListener(v -> d.dismiss());
+        bar.addView(back);
+        TextView tt = new TextView(this);
+        tt.setText(title);
+        tt.setTextSize(24);
+        tt.setTypeface(Typeface.DEFAULT_BOLD);
+        tt.setTextColor(0xFFFFFFFF);
+        tt.setPadding(dp(20), 0, 0, 0);
+        bar.addView(tt);
+        root.addView(bar);
+
+        ScrollView sv = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(16), dp(4), dp(16), dp(30));
+        String cur = prefs.getString(key, def);
+        for (int i = 0; i < values.length; i++) {
+            final String val = values[i];
+            LinearLayout r = new LinearLayout(this);
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(dp(24), dp(26), dp(24), dp(26));
+            GradientDrawable rb = new GradientDrawable();
+            rb.setColor(0xFF1E2229);
+            rb.setCornerRadius(dp(16));
+            r.setBackground(rb);
+            View radio = new View(this);
+            radio.setBackground(radioDrawable(val.equals(cur)));
+            r.addView(radio, new LinearLayout.LayoutParams(dp(28), dp(28)));
+            TextView nm = new TextView(this);
+            nm.setText(names[i]);
+            nm.setTextSize(20);
+            nm.setTextColor(0xFFFFFFFF);
+            nm.setPadding(dp(20), 0, 0, 0);
+            r.addView(nm);
+            r.setOnClickListener(v -> {
+                prefs.edit().putString(key, val).apply();
+                d.dismiss();
+                if (done != null) done.run();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(4);
+            list.addView(r, lp);
+        }
+        sv.addView(list);
+        root.addView(sv, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        d.setContentView(root);
+        d.show();
+        if (d.getWindow() != null) {
+            d.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         }
     }
 
