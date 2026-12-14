@@ -522,6 +522,7 @@ public class MainActivity extends Activity {
             clockBox.animate().alpha(0f).setDuration(200).start();
         }
         updateDots();
+        syncMarks();
     }
 
     /** THURSDAY page: din, miti ra notification haru taja garne */
@@ -1223,6 +1224,7 @@ public class MainActivity extends Activity {
         ny = Math.max(0, Math.min(ny, rootFrame.getHeight() - t.getHeight()));
         t.setX(nx);
         t.setY(ny);
+        if (t == clockBox) syncMarks();
     }
 
     private void liveFinish() {
@@ -1243,6 +1245,8 @@ public class MainActivity extends Activity {
     // ===== Step 37: home notification panel (top half) + custom widget =====
     private HomeNotifs homeNotifs;
     private PageDots pageDots;
+    private TextView markTop;
+    private TextView markBottom;
     private CustomWidget customWidget;
     private final Runnable homeNotifsRun = new Runnable() {
         @Override
@@ -1262,6 +1266,8 @@ public class MainActivity extends Activity {
         rootFrame.addView(homeNotifs, idx, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.TOP | Gravity.LEFT));
+        markTop = makeMarkOverlay(true);
+        markBottom = makeMarkOverlay(false);
         pageDots = new PageDots(this);
         rootFrame.addView(pageDots, rootFrame.indexOfChild(clockBox) + 1, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1299,6 +1305,49 @@ public class MainActivity extends Activity {
         homeNotifs.setVisibility(View.GONE);
         if (dayOpen) refreshDayPanel();
         updateDots();
+        syncMarks();
+    }
+
+    /** Clock ko mathi / tala ko "-" chinh: screen ko thik bich ma (clock jahan sarepani) */
+    private TextView makeMarkOverlay(final boolean top) {
+        TextView t = new TextView(this);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(22), dp(6), dp(22), dp(6));
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (plusClick != null) plusClick.onClick(top ? plusTop : plusBottom);
+            }
+        });
+        rootFrame.addView(t, rootFrame.indexOfChild(clockBox) + 1, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP | Gravity.LEFT));
+        return t;
+    }
+
+    private void syncMarks() {
+        syncMark(markTop, plusTop);
+        syncMark(markBottom, plusBottom);
+    }
+
+    private void syncMark(TextView o, TextView src) {
+        if (o == null || src == null || clockBox.getWidth() == 0 || src.getHeight() == 0) return;
+        src.setVisibility(View.INVISIBLE); // asal chinh lukaune (jaga ma rahanchha)
+        boolean show = !dayOpen && clockBox.getVisibility() == View.VISIBLE;
+        o.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) return;
+        o.setAlpha(clockBox.getAlpha());
+        o.setText(src.getText());
+        o.setTextColor(src.getCurrentTextColor());
+        o.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, src.getTextSize());
+        o.setTypeface(src.getTypeface());
+        o.setLetterSpacing(src.getLetterSpacing());
+        o.setShadowLayer(src.getShadowRadius(), src.getShadowDx(), src.getShadowDy(), src.getShadowColor());
+        o.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        float ow = o.getMeasuredWidth();
+        float oh = o.getMeasuredHeight();
+        o.setX(rootFrame.getWidth() / 2f - ow / 2f);
+        o.setY(clockBox.getY() + src.getTop() + (src.getHeight() - oh) / 2f);
     }
 
     /** Favourites ko dahine pattti 2 wota dot: kun page ma chhau */

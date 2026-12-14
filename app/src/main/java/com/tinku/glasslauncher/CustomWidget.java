@@ -1,19 +1,26 @@
 package com.tinku.glasslauncher;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.appwidget.AppWidgetHost;
 import android.appwidget.AppWidgetHostView;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProviderInfo;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -90,6 +97,10 @@ public class CustomWidget {
     }
 
     // ---------- picker ----------
+    private int dpi(float v) {
+        return (int) (v * act.getResources().getDisplayMetrics().density);
+    }
+
     public void pick() {
         final List<AppWidgetProviderInfo> all = new ArrayList<AppWidgetProviderInfo>();
         try {
@@ -102,8 +113,11 @@ public class CustomWidget {
             return;
         }
         final PackageManager pm = act.getPackageManager();
-        final java.util.Map<AppWidgetProviderInfo, String> names =
+        final java.util.Map<AppWidgetProviderInfo, String> apps =
             new java.util.HashMap<AppWidgetProviderInfo, String>();
+        final java.util.Map<AppWidgetProviderInfo, String> labels =
+            new java.util.HashMap<AppWidgetProviderInfo, String>();
+        float dens = act.getResources().getDisplayMetrics().density;
         for (AppWidgetProviderInfo i : all) {
             String app = i.provider.getPackageName();
             try {
@@ -111,32 +125,96 @@ public class CustomWidget {
             } catch (Throwable t) {
                 // package ko naam nai
             }
-            String lbl = "";
+            String lbl;
             try {
                 lbl = i.loadLabel(pm);
             } catch (Throwable t) {
                 lbl = i.provider.getShortClassName();
             }
-            names.put(i, app + " \u00b7 " + lbl);
+            // ek-nai naam ka widget chinna: size pani dekhaune
+            lbl = lbl + "  \u00b7  " + (int) (i.minWidth / dens) + " \u00d7 " + (int) (i.minHeight / dens) + " dp";
+            apps.put(i, app);
+            labels.put(i, lbl);
         }
         Collections.sort(all, new Comparator<AppWidgetProviderInfo>() {
             @Override
             public int compare(AppWidgetProviderInfo a, AppWidgetProviderInfo b) {
-                return names.get(a).compareToIgnoreCase(names.get(b));
+                int c = apps.get(a).compareToIgnoreCase(apps.get(b));
+                return c != 0 ? c : labels.get(a).compareToIgnoreCase(labels.get(b));
             }
         });
-        String[] items = new String[all.size()];
-        for (int i = 0; i < items.length; i++) items[i] = names.get(all.get(i));
-        new AlertDialog.Builder(act)
-            .setTitle("Add custom widget")
-            .setItems(items, new DialogInterface.OnClickListener() {
+
+        final Dialog d = new Dialog(act);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dpi(20), dpi(20), dpi(20), dpi(16));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFFF1F1F1);
+        bg.setCornerRadius(dpi(24));
+        box.setBackground(bg);
+
+        TextView title = new TextView(act);
+        title.setText("Add custom widget");
+        title.setTextSize(22);
+        title.setTextColor(0xFF111111);
+        title.setPadding(dpi(4), 0, 0, dpi(10));
+        box.addView(title);
+
+        ScrollView sv = new ScrollView(act);
+        LinearLayout list = new LinearLayout(act);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (final AppWidgetProviderInfo info : all) {
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dpi(6), dpi(12), dpi(6), dpi(12));
+            TextView a = new TextView(act);
+            a.setText(apps.get(info));
+            a.setTextSize(17);
+            a.setTextColor(0xFF111111);
+            row.addView(a);
+            TextView l = new TextView(act);
+            l.setText(labels.get(info));
+            l.setTextSize(13);
+            l.setTextColor(0xFF555555);
+            row.addView(l);
+            row.setOnClickListener(new View.OnClickListener() {
                 @Override
-                public void onClick(DialogInterface d, int which) {
-                    bind(all.get(which));
+                public void onClick(View v) {
+                    d.dismiss();
+                    bind(info);
                 }
-            })
-            .setNegativeButton("Cancel", null)
-            .show();
+            });
+            list.addView(row);
+            View div = new View(act);
+            div.setBackgroundColor(0x1F000000);
+            list.addView(div, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        }
+        sv.addView(list);
+        box.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        TextView cancel = new TextView(act);
+        cancel.setText("Cancel");
+        cancel.setTextSize(16);
+        cancel.setTextColor(0xFF00695C);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, dpi(12), 0, dpi(6));
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        box.addView(cancel);
+
+        d.setContentView(box);
+        d.show();
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            DisplayMetrics dm = act.getResources().getDisplayMetrics();
+            w.setLayout((int) (dm.widthPixels * 0.92f), (int) (dm.heightPixels * 0.82f));
+        }
     }
 
     private void bind(AppWidgetProviderInfo info) {
