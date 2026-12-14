@@ -367,12 +367,16 @@ public class LockView extends View {
                 float cos = (float) Math.cos(a);
                 float sin = (float) Math.sin(a);
                 boolean major = (i % 5 == 0);
-                float len = w * (major ? 0.016f : 0.008f) * sc * sLenS;
+                // bahira ko kinara sabai ko barabar; thulo tick bhitra (numbers tira) lamo
+                float minorLen = w * 0.008f * sc * sLenS;
+                float len = major ? w * 0.016f * sc * sLenS : minorLen;
+                float outer = R3 + minorLen;
+                float inner = Math.max(outer - len, R2 + baseNum * 0.9f);
                 float fade = Math.max(0.1f, 1f - Math.abs(deg) / 140f);
                 tickPaint.setColor(cSt);
                 tickPaint.setAlpha((int) (255 * fade * (major ? 1f : 0.7f)));
-                canvas.drawLine(cx + R3 * cos, cy - R3 * sin,
-                    cx + (R3 + len) * cos, cy - (R3 + len) * sin, tickPaint);
+                canvas.drawLine(cx + inner * cos, cy - inner * sin,
+                    cx + outer * cos, cy - outer * sin, tickPaint);
             }
             for (int v = 0; v < 60; v += 5) {
                 float deg = wrap(v - sec) * 6f;
@@ -397,12 +401,15 @@ public class LockView extends View {
             float cos = (float) Math.cos(a);
             float sin = (float) Math.sin(a);
             boolean major = (i % 5 == 0);
-            float len = w * (major ? 0.014f : 0.007f) * sc * mLenS;
+            float minorLen = w * 0.007f * sc * mLenS;
+            float len = major ? w * 0.014f * sc * mLenS : minorLen;
+            float outer = Rm + minorLen;
+            float inner = Math.max(outer - len, R1 + baseNum * 0.9f);
             float fade = Math.max(0.1f, 1f - Math.abs(deg) / 140f);
             tickPaint.setColor(cMt);
             tickPaint.setAlpha((int) (255 * fade * (major ? 1f : 0.7f)));
-            canvas.drawLine(cx + Rm * cos, cy - Rm * sin,
-                cx + (Rm + len) * cos, cy - (Rm + len) * sin, tickPaint);
+            canvas.drawLine(cx + inner * cos, cy - inner * sin,
+                cx + outer * cos, cy - outer * sin, tickPaint);
         }
         for (int v = 0; v < 60; v += 5) {
             float deg = wrap(v - minF) * 6f;
