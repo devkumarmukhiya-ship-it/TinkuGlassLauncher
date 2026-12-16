@@ -55,6 +55,10 @@ public class DayPanel extends View {
     private String text = "";
     private String dateText = "";
     private int color = Color.WHITE;
+    private float dayScale = 1f;
+    private float nScale = 1f;
+    private int dayColor = 0; // 0 = page ko rang
+    private int nColor = 0;
     private int mode = N_OFF;
     private List<StatusBarNotification> notifs = new ArrayList<StatusBarNotification>();
     private final Map<String, Drawable> iconCache = new HashMap<String, Drawable>();
@@ -81,10 +85,10 @@ public class DayPanel extends View {
     }
 
     private void applySizes() {
-        big.setTextSize(sp(46));
-        small.setTextSize(sp(13));
-        small2.setTextSize(sp(11));
-        tiny.setTextSize(sp(8));
+        big.setTextSize(sp(46) * dayScale);
+        small.setTextSize(sp(13) * nScale);
+        small2.setTextSize(sp(11) * nScale);
+        tiny.setTextSize(sp(8) * dayScale);
         // time ko size page size bhanda chhuttai
         time.setTextSize(timeScale * TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 34,
             getResources().getDisplayMetrics()));
@@ -131,6 +135,32 @@ public class DayPanel extends View {
         applySizes();
         requestLayout();
         invalidate();
+    }
+
+    /** MONDAY (din ko naam) ko size (0.5 - 2) ra rang (0 = page ko rang) */
+    public void setDayStyle(float s, int c) {
+        dayScale = Math.max(0.5f, Math.min(2f, s));
+        dayColor = c;
+        applySizes();
+        requestLayout();
+        invalidate();
+    }
+
+    /** notification list ko size (0.6 - 2) ra rang (0 = page ko rang) */
+    public void setNotifStyle(float s, int c) {
+        nScale = Math.max(0.6f, Math.min(2f, s));
+        nColor = c;
+        applySizes();
+        requestLayout();
+        invalidate();
+    }
+
+    private int dc() {
+        return dayColor != 0 ? dayColor : color;
+    }
+
+    private int nc() {
+        return nColor != 0 ? nColor : color;
     }
 
     public void setOnTimeClick(Runnable r) {
@@ -187,7 +217,7 @@ public class DayPanel extends View {
     }
 
     private float iconSize() {
-        return dp(30);
+        return dp(30) * nScale;
     }
 
     private float rowH() {
@@ -198,7 +228,7 @@ public class DayPanel extends View {
     private float rowW() {
         float screen = getResources().getDisplayMetrics().widthPixels;
         float room = screen - col3X() - dp(70);
-        return Math.max(dp(110), Math.min(dp(230), room));
+        return Math.max(dp(110), Math.min(dp(230) * nScale, room));
     }
 
     private int rows() {
@@ -241,7 +271,7 @@ public class DayPanel extends View {
     }
 
     private void rot(Canvas c, String s, TextPaint p, float x, float bottom, float len, int alpha) {
-        p.setColor(color);
+        p.setColor(dc());
         p.setAlpha(alpha);
         String t = TextUtils.ellipsize(s, p, len, TextUtils.TruncateAt.END).toString();
         c.save();
@@ -252,7 +282,7 @@ public class DayPanel extends View {
     }
 
     private void flat(Canvas c, String s, TextPaint p, float x, float top, float width, int alpha) {
-        p.setColor(color);
+        p.setColor(nc());
         p.setAlpha(alpha);
         String t = TextUtils.ellipsize(s, p, width, TextUtils.TruncateAt.END).toString();
         c.drawText(t, x, top - p.getFontMetrics().ascent, p);
@@ -272,7 +302,7 @@ public class DayPanel extends View {
         timeRect.set(0, 0, dp(6) + time.measureText(now), top);
 
         // ubho thulo din
-        big.setColor(color);
+        big.setColor(dc());
         canvas.save();
         canvas.translate(col2X(), bottom);
         canvas.rotate(-90);
@@ -280,7 +310,7 @@ public class DayPanel extends View {
         canvas.restore();
 
         // sano rekha + miti (bayan tira)
-        line.setColor(color);
+        line.setColor(dc());
         line.setAlpha(150);
         line.setStrokeWidth(dp(1.2f));
         canvas.drawLine(dp(3), top + dp(2), dp(3), bottom, line);

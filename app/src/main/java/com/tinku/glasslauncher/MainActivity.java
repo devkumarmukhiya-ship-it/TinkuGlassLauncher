@@ -552,44 +552,96 @@ public class MainActivity extends Activity {
     private void applyDayTimeStyle() {
         if (dayView == null) return;
         dayView.setTimeStyle(prefs.getFloat("day_time_scale", 1f), prefs.getInt("day_time_color", 0));
+        dayView.setDayStyle(prefs.getFloat("day_name_scale", 1f), prefs.getInt("day_name_color", 0));
+        dayView.setNotifStyle(prefs.getFloat("day_n_scale", 1f), prefs.getInt("day_n_color", 0));
     }
 
-    /** THURSDAY page ko ghadi: sano / thulo ra rang */
     private void showDayTime() {
+        showDayStyle();
+    }
+
+    /** color picker: tala ko settings sheet band nagarne (back garda home ma najane) */
+    private void showColorPickerKeep(String title, final String key, final Runnable after) {
+        Dialog cd = ColorDialog.create(this, title, prefs.getInt(key, 0), new ColorDialog.Callback() {
+            @Override
+            public void onColor(int c) {
+                if (c == 0) {
+                    prefs.edit().remove(key).apply();
+                } else {
+                    prefs.edit().putInt(key, c).apply();
+                }
+                if (after != null) after.run();
+            }
+        });
+        cd.show();
+    }
+
+    private String colorLabel(String key) {
+        if (!prefs.contains(key)) return "Auto (page ko rang)";
+        return String.format("#%06X", prefs.getInt(key, 0) & 0xFFFFFF);
+    }
+
+    private void addDayColorRow(LinearLayout box, String label, final String key, final Runnable reopen) {
+        addTapRow(box, label, colorLabel(key), () -> showColorPickerKeep(label, key, () -> {
+            applyDayTimeStyle();
+            reopen.run();
+        }));
+    }
+
+    /** MONDAY page: ghadi / din / notification ko alag alag size ra rang (page mathi dekhirahancha) */
+    private void showDayStyle() {
         if (!dayOpen) toggleDay();
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(24), dp(20), dp(24), dp(8));
-        android.widget.SeekBar sb = new android.widget.SeekBar(this);
-        sb.setMax(200); // 50% dekhi 250%
-        sb.setProgress(Math.round(prefs.getFloat("day_time_scale", 1f) * 100) - 50);
-        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(android.widget.SeekBar s, int p, boolean user) {
-                prefs.edit().putFloat("day_time_scale", (p + 50) / 100f).apply();
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        backTo(d, this::showLayoutSettings);
+        final Runnable reopen = () -> { d.dismiss(); showDayStyle(); };
+        final Runnable ap = new Runnable() {
+            @Override
+            public void run() {
                 applyDayTimeStyle();
             }
-            public void onStartTrackingTouch(android.widget.SeekBar s) {}
-            public void onStopTrackingTouch(android.widget.SeekBar s) {}
+        };
+        LinearLayout box = sheetBox("‹  Day page (MONDAY)");
+        box.getChildAt(0).setOnClickListener(v -> { d.dismiss(); showLayoutSettings(); });
+        addLockHeader(box, "Ghadi (ghanta : minute : second)");
+        addSeekRow(box, "Ghadi: size", "day_time_scale", 0.5f, 2.5f, 1f, ap);
+        addDayColorRow(box, "Ghadi: colour", "day_time_color", reopen);
+        addLockHeader(box, "Din ko naam (MONDAY) ra miti");
+        addSeekRow(box, "Din: size", "day_name_scale", 0.5f, 2f, 1f, ap);
+        addDayColorRow(box, "Din: colour", "day_name_color", reopen);
+        addLockHeader(box, "Notification list");
+        addSeekRow(box, "Notification: size (text ra icon)", "day_n_scale", 0.6f, 2f, 1f, ap);
+        addDayColorRow(box, "Notification: colour", "day_n_color", reopen);
+        addLockHeader(box, "Pura page");
+        addSeekRow(box, "Page: size (sabai ek satha)", "day_scale", 0.5f, 1.7f, 1f, new Runnable() {
+            @Override
+            public void run() {
+                if (dayView != null) dayView.setScale(prefs.getFloat("day_scale", 1f));
+            }
         });
-        box.addView(sb, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        new android.app.AlertDialog.Builder(this).setTitle("Time size (sano / thulo)")
-            .setView(box)
-            .setPositiveButton("OK", null)
-            .setNeutralButton("Colour", new android.content.DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(android.content.DialogInterface di, int which) {
-                    ColorDialog.create(MainActivity.this, "Time colour", prefs.getInt("day_time_color", 0),
-                        new ColorDialog.Callback() {
-                            @Override
-                            public void onColor(int c) {
-                                prefs.edit().putInt("day_time_color", c).apply();
-                                applyDayTimeStyle();
-                            }
-                        }).show();
-                }
-            })
-            .show();
+        TextView reset = makeButton("Reset size ra colour", 0xFF00695C, 0xFFD7E8E5);
+        reset.setOnClickListener(v -> {
+            prefs.edit().remove("day_time_scale").remove("day_time_color").remove("day_name_scale")
+                .remove("day_name_color").remove("day_n_scale").remove("day_n_color").remove("day_scale").apply();
+            if (dayView != null) dayView.setScale(1f);
+            applyDayTimeStyle();
+            reopen.run();
+        });
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = dp(16);
+        box.addView(reset, rlp);
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        d.setContentView(sv);
+        Window w = d.getWindow();
+        w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        int sh = (int) (getResources().getDisplayMetrics().heightPixels * 0.45f);
+        w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, sh);
+        w.setGravity(Gravity.BOTTOM);
+        showD(d);
     }
 
     /** THURSDAY page: din, miti ra notification haru taja garne */
@@ -1732,8 +1784,8 @@ public class MainActivity extends Activity {
             () -> { d.dismiss(); startDrag(clockBox, "cx", "cy"); }, null), rowLp());
         box.addView(widgetRow("\u2922", "Day page size", "THURSDAY page: sano / thulo", true, null,
             () -> { d.dismiss(); showDaySize(); }, null), rowLp());
-        box.addView(widgetRow("\u25F7", "Day page time", "Seconds wala ghadi: size ra colour", true, null,
-            () -> { d.dismiss(); showDayTime(); }, null), rowLp());
+        box.addView(widgetRow("\u25F7", "Day page style", "Ghadi, din, notification: size ra colour", true, null,
+            () -> { d.dismiss(); showDayStyle(); }, null), rowLp());
         box.addView(widgetRow("\u25AE", "Show Battery Percentage", null, true, "showbat",
             null, () -> refreshInfoV12()), rowLp());
         box.addView(widgetRow("\u25A4", "Show Notifications", "Top half of the home screen", true, "home_notifs",
@@ -2104,11 +2156,35 @@ public class MainActivity extends Activity {
     }
 
     // ---------- Lock screen setup ----------
+    private Dialog lockDlg;
+    private ScrollView lockSv;
+    private String lockCur = "main";
+
+    /** Mathi preview (aadha screen) rahancha; tala topic haru. Back = ek step pachadi, main ma back = home. */
     private void showLockSettings() {
         lockHandler.removeCallbacks(idleLockRun);
         final Dialog d = new Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar);
-        d.setOnDismissListener(x -> scheduleIdleLock());
-        backTo(d, this::showSettings);
+        lockDlg = d;
+        lockCur = "main";
+        d.setOnDismissListener(x -> {
+            scheduleIdleLock();
+            if (lockDlg == d) lockDlg = null;
+        });
+        trackNav(d);
+        d.setOnKeyListener(new DialogInterface.OnKeyListener() {
+            @Override
+            public boolean onKey(DialogInterface dl, int keyCode, KeyEvent ev) {
+                if (keyCode != KeyEvent.KEYCODE_BACK) return false;
+                if (ev.getAction() == KeyEvent.ACTION_UP) {
+                    if ("main".equals(lockCur)) {
+                        dl.dismiss();
+                    } else {
+                        renderLockPage("main");
+                    }
+                }
+                return true;
+            }
+        });
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -2119,96 +2195,143 @@ public class MainActivity extends Activity {
         pv.setPreview(true);
         root.addView(pv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        LinearLayout box = sheetBox("Lock screen setup");
-        addSwitchRow(box, "Lock screen on", "lockscreen", () -> {});
-        addTapRow(box, "Background photo", "Choose from gallery", () -> pickLockBg());
-        addTapRow(box, "Remove background photo", "Back to plain colour", () -> removeLockBg());
-        addTapRow(box, "Background colour", "Used when no photo is set",
-            () -> showColorPicker("Lock background colour", "lock_bgcolor", () -> {}));
-        addPageChoiceRow(box, "Show lock screen after screen off", "lock_delay", "0",
-            new String[] { "0", "5", "10", "15", "30", "60", "300", "1800", "-1" },
-            new String[] { "Immediately", "After 5 seconds", "After 10 seconds", "After 15 seconds",
-                "After 30 seconds", "After 1 minute",
-                "After 5 minutes", "After 30 minutes", "Never (only at launch)" },
-            () -> {});
-        addPageChoiceRow(box, "Lock after idle on home", "lock_idle", "0",
-            new String[] { "0", "5", "10", "30", "60", "120", "300" },
-            new String[] { "Off", "5 seconds", "10 seconds", "30 seconds", "1 minute", "2 minutes", "5 minutes" },
-            () -> scheduleIdleLock());
-        addSeekRow(box, "Clock: up / down", "lock_cy", 0.20f, 0.70f, 0.44f, null);
-        addSeekRow(box, "Clock: left / right", "lock_dx", -0.25f, 0.25f, 0f, null);
-        addSeekRow(box, "Clock size", "lock_scale", 0.70f, 1.30f, 1f, null);
-        addSeekRow(box, "Battery: up / down", "lock_by", 0.70f, 0.95f, 0.86f, null);
-        addSeekRow(box, "Battery: size", "lock_bscale", 0.70f, 2.00f, 1f, null);
-        addSeekRow(box, "Battery: left / right", "lock_bdx", -0.40f, 0.40f, 0f, null);
-        addSeekRow(box, "Date and day: size", "lock_dscale", 0.70f, 1.80f, 1f, null);
-        addSeekRow(box, "Date and day: left / right", "lock_ddx", -0.30f, 0.30f, 0f, null);
-        addLockHeader(box, "Pill (minute + second box)");
-        addSeekRow(box, "Pill: width", "lock_pill_w", 0.60f, 1.60f, 1f, null);
-        addSeekRow(box, "Pill: height", "lock_pill_h", 0.60f, 1.60f, 1f, null);
-        addSeekRow(box, "Pill: line thickness", "lock_pill_stroke", 0.5f, 6f, 1.6f, null);
-        addSeekRow(box, "Numbers: size", "lock_numsize", 0.60f, 2.00f, 1f, null);
-        addLockHeader(box, "Ticks");
-        addSeekRow(box, "Minute ticks: length", "lock_mtick_len", 0.3f, 3f, 1f, null);
-        addSeekRow(box, "Minute ticks: thickness", "lock_mtick_w", 0.5f, 5f, 1.2f, null);
-        addSeekRow(box, "Seconds ticks: length", "lock_stick_len", 0.3f, 3f, 1f, null);
-        addSeekRow(box, "Seconds ticks: thickness", "lock_stick_w", 0.5f, 5f, 1.2f, null);
-        addLockHeader(box, "Numbers font");
-        addTapRow(box, "Clock numbers font", prefs.getString("lock_font", "").length() == 0
-            ? "System default" : prefs.getString("lock_font", ""), () -> showLockFontPicker());
-        addLockHeader(box, "Colours (tap one by one)");
-        addLockColorRow(box, "All numbers (one colour)", "lock_c_allnum", () -> prefs.edit()
-            .remove("lock_c_hour").remove("lock_c_pillmin").remove("lock_c_pillsec")
-            .remove("lock_c_mnum").remove("lock_c_snum").apply());
-        addLockColorRow(box, "All ticks (one colour)", "lock_c_alltick", () -> prefs.edit()
-            .remove("lock_c_mtick").remove("lock_c_stick").apply());
-        addLockColorRow(box, "Hour number", "lock_c_hour", null);
-        addLockColorRow(box, "Pill outline", "lock_c_pill", null);
-        addLockColorRow(box, "Pill: minute number", "lock_c_pillmin", null);
-        addLockColorRow(box, "Pill: second number", "lock_c_pillsec", null);
-        addLockColorRow(box, "Minute wheel numbers", "lock_c_mnum", null);
-        addLockColorRow(box, "Seconds wheel numbers", "lock_c_snum", null);
-        addLockColorRow(box, "Minute ticks", "lock_c_mtick", null);
-        addLockColorRow(box, "Seconds ticks", "lock_c_stick", null);
-        addLockColorRow(box, "Date and day", "lock_c_date", null);
-        addLockColorRow(box, "Battery", "lock_c_batt", null);
-        addLockHeader(box, "Show / hide");
-        addSwitchRow(box, "Show date and day", "lock_date", () -> {});
-        addSwitchRow(box, "Show seconds wheel", "lock_sec", () -> {});
-        addSwitchRow(box, "Show battery", "lock_batt", () -> {});
-
-        TextView reset = makeButton("Reset position, size and colours", 0xFF00695C, 0xFFD7E8E5);
-        reset.setOnClickListener(v -> {
-            prefs.edit().remove("lock_cy").remove("lock_dx").remove("lock_scale").remove("lock_by")
-                .remove("lock_bscale").remove("lock_bdx").remove("lock_dscale").remove("lock_ddx")
-                .remove("lock_pill_w").remove("lock_pill_h").remove("lock_pill_stroke").remove("lock_numsize")
-                .remove("lock_mtick_len").remove("lock_mtick_w").remove("lock_stick_len").remove("lock_stick_w")
-                .remove("lock_font").remove("lock_c_allnum").remove("lock_c_alltick").remove("lock_c_hour")
-                .remove("lock_c_pill").remove("lock_c_pillmin").remove("lock_c_pillsec").remove("lock_c_mnum")
-                .remove("lock_c_snum").remove("lock_c_mtick").remove("lock_c_stick").remove("lock_c_date")
-                .remove("lock_c_batt").apply();
-            showLockSettings();
-        });
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.topMargin = dp(16);
-        box.addView(reset, rlp);
-
-        TextView done = makeButton("Done", 0xFFFFFFFF, 0xFF00695C);
-        done.setOnClickListener(v -> d.dismiss());
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dlp.topMargin = dp(8);
-        box.addView(done, dlp);
-
-        android.widget.ScrollView sv = new android.widget.ScrollView(this);
-        sv.addView(box);
+        lockSv = new ScrollView(this);
         int sh = (int) (getResources().getDisplayMetrics().heightPixels * 0.5f);
-        root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, sh));
+        root.addView(lockSv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, sh));
+        renderLockPage("main");
 
         d.setContentView(root);
         showD(d);
         d.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+    }
+
+    private LinearLayout lockSub(String title) {
+        LinearLayout box = sheetBox("‹  " + title);
+        box.getChildAt(0).setOnClickListener(v -> renderLockPage("main"));
+        return box;
+    }
+
+    private void addLockColor(LinearLayout box, String label, final String key, final Runnable extra) {
+        addTapRow(box, label, lockColLabel(key), () -> showColorPickerKeep(label, key, () -> {
+            if (extra != null) extra.run();
+            renderLockPage(lockCur);
+        }));
+    }
+
+    private void renderLockPage(String page) {
+        if (lockSv == null) return;
+        lockCur = page;
+        LinearLayout box;
+        if ("bg".equals(page)) {
+            box = lockSub("Background");
+            addTapRow(box, "Background photo", "Choose from gallery", () -> pickLockBg());
+            addTapRow(box, "Remove background photo", "Back to plain colour", () -> removeLockBg());
+            addTapRow(box, "Background colour", "Used when no photo is set",
+                () -> showColorPickerKeep("Lock background colour", "lock_bgcolor", null));
+        } else if ("timing".equals(page)) {
+            box = lockSub("When to lock");
+            addPageChoiceRow(box, "Show lock screen after screen off", "lock_delay", "0",
+                new String[] { "0", "5", "10", "15", "30", "60", "300", "1800", "-1" },
+                new String[] { "Immediately", "After 5 seconds", "After 10 seconds", "After 15 seconds",
+                    "After 30 seconds", "After 1 minute",
+                    "After 5 minutes", "After 30 minutes", "Never (only at launch)" },
+                () -> {});
+            addPageChoiceRow(box, "Lock after idle on home", "lock_idle", "0",
+                new String[] { "0", "5", "10", "30", "60", "120", "300" },
+                new String[] { "Off", "5 seconds", "10 seconds", "30 seconds", "1 minute", "2 minutes", "5 minutes" },
+                () -> scheduleIdleLock());
+            addSwitchRow(box, "Home screen ma 3 choti tap = lock screen", "triple_lock", () -> {});
+        } else if ("clock".equals(page)) {
+            box = lockSub("Clock");
+            addSeekRow(box, "Clock: up / down", "lock_cy", 0.20f, 0.70f, 0.44f, null);
+            addSeekRow(box, "Clock: left / right", "lock_dx", -0.25f, 0.25f, 0f, null);
+            addSeekRow(box, "Clock size", "lock_scale", 0.70f, 1.30f, 1f, null);
+            addLockHeader(box, "Pill (minute + second box)");
+            addSeekRow(box, "Pill: width", "lock_pill_w", 0.60f, 1.60f, 1f, null);
+            addSeekRow(box, "Pill: height", "lock_pill_h", 0.60f, 1.60f, 1f, null);
+            addSeekRow(box, "Pill: line thickness", "lock_pill_stroke", 0.5f, 6f, 1.6f, null);
+            addSeekRow(box, "Numbers: size", "lock_numsize", 0.60f, 2.00f, 1f, null);
+            addLockHeader(box, "Ticks");
+            addSeekRow(box, "Minute ticks: length", "lock_mtick_len", 0.3f, 3f, 1f, null);
+            addSeekRow(box, "Minute ticks: thickness", "lock_mtick_w", 0.5f, 5f, 1.2f, null);
+            addSeekRow(box, "Seconds ticks: length", "lock_stick_len", 0.3f, 3f, 1f, null);
+            addSeekRow(box, "Seconds ticks: thickness", "lock_stick_w", 0.5f, 5f, 1.2f, null);
+            addLockHeader(box, "Numbers font");
+            addTapRow(box, "Clock numbers font", prefs.getString("lock_font", "").length() == 0
+                ? "System default" : prefs.getString("lock_font", ""), () -> showLockFontPicker());
+        } else if ("battery".equals(page)) {
+            box = lockSub("Battery");
+            addSwitchRow(box, "Show battery", "lock_batt", () -> {});
+            addSeekRow(box, "Battery: up / down", "lock_by", 0.70f, 0.95f, 0.86f, null);
+            addSeekRow(box, "Battery: size", "lock_bscale", 0.70f, 2.00f, 1f, null);
+            addSeekRow(box, "Battery: left / right", "lock_bdx", -0.40f, 0.40f, 0f, null);
+        } else if ("date".equals(page)) {
+            box = lockSub("Date & day");
+            addSwitchRow(box, "Show date and day", "lock_date", () -> {});
+            addSeekRow(box, "Date and day: size", "lock_dscale", 0.70f, 1.80f, 1f, null);
+            addSeekRow(box, "Date and day: left / right", "lock_ddx", -0.30f, 0.30f, 0f, null);
+        } else if ("colours".equals(page)) {
+            box = lockSub("Colours");
+            addLockColor(box, "All numbers (one colour)", "lock_c_allnum", () -> prefs.edit()
+                .remove("lock_c_hour").remove("lock_c_pillmin").remove("lock_c_pillsec")
+                .remove("lock_c_mnum").remove("lock_c_snum").apply());
+            addLockColor(box, "All ticks (one colour)", "lock_c_alltick", () -> prefs.edit()
+                .remove("lock_c_mtick").remove("lock_c_stick").apply());
+            addLockColor(box, "Hour number", "lock_c_hour", null);
+            addLockColor(box, "Pill outline", "lock_c_pill", null);
+            addLockColor(box, "Pill: minute number", "lock_c_pillmin", null);
+            addLockColor(box, "Pill: second number", "lock_c_pillsec", null);
+            addLockColor(box, "Minute wheel numbers", "lock_c_mnum", null);
+            addLockColor(box, "Seconds wheel numbers", "lock_c_snum", null);
+            addLockColor(box, "Minute ticks", "lock_c_mtick", null);
+            addLockColor(box, "Seconds ticks", "lock_c_stick", null);
+            addLockColor(box, "Date and day", "lock_c_date", null);
+            addLockColor(box, "Battery", "lock_c_batt", null);
+        } else if ("show".equals(page)) {
+            box = lockSub("Show / hide");
+            addSwitchRow(box, "Show date and day", "lock_date", () -> {});
+            addSwitchRow(box, "Show seconds wheel", "lock_sec", () -> {});
+            addSwitchRow(box, "Show battery", "lock_batt", () -> {});
+        } else {
+            lockCur = "main";
+            box = sheetBox("Lock screen setup");
+            addSwitchRow(box, "Lock screen on", "lockscreen", () -> {});
+            addTapRow(box, "Background", "Photo, colour", () -> renderLockPage("bg"));
+            addTapRow(box, "When to lock", "After screen off, idle on home, triple tap", () -> renderLockPage("timing"));
+            addTapRow(box, "Clock", "Position, size, pill, ticks, font", () -> renderLockPage("clock"));
+            addTapRow(box, "Battery", "Position, size", () -> renderLockPage("battery"));
+            addTapRow(box, "Date & day", "Size, position", () -> renderLockPage("date"));
+            addTapRow(box, "Colours", "Numbers, ticks, pill, date, battery", () -> renderLockPage("colours"));
+            addTapRow(box, "Show / hide", "Date, seconds wheel, battery", () -> renderLockPage("show"));
+
+            TextView reset = makeButton("Reset position, size and colours", 0xFF00695C, 0xFFD7E8E5);
+            reset.setOnClickListener(v -> {
+                prefs.edit().remove("lock_cy").remove("lock_dx").remove("lock_scale").remove("lock_by")
+                    .remove("lock_bscale").remove("lock_bdx").remove("lock_dscale").remove("lock_ddx")
+                    .remove("lock_pill_w").remove("lock_pill_h").remove("lock_pill_stroke").remove("lock_numsize")
+                    .remove("lock_mtick_len").remove("lock_mtick_w").remove("lock_stick_len").remove("lock_stick_w")
+                    .remove("lock_font").remove("lock_c_allnum").remove("lock_c_alltick").remove("lock_c_hour")
+                    .remove("lock_c_pill").remove("lock_c_pillmin").remove("lock_c_pillsec").remove("lock_c_mnum")
+                    .remove("lock_c_snum").remove("lock_c_mtick").remove("lock_c_stick").remove("lock_c_date")
+                    .remove("lock_c_batt").apply();
+                renderLockPage("main");
+            });
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.topMargin = dp(16);
+            box.addView(reset, rlp);
+
+            TextView done = makeButton("Done", 0xFFFFFFFF, 0xFF00695C);
+            done.setOnClickListener(v -> { if (lockDlg != null) lockDlg.dismiss(); });
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dlp.topMargin = dp(8);
+            box.addView(done, dlp);
+        }
+        lockSv.removeAllViews();
+        lockSv.addView(box);
+        lockSv.scrollTo(0, 0);
+        FontKit.apply(this, box, FontKit.ALL);
     }
 
     // ===== Step 11: Tinku voice assistant =====
@@ -3115,9 +3238,62 @@ public class MainActivity extends Activity {
             handleDrag(e);
             return true;
         }
+        if (tripleTap(e)) return true;
         if (liveHandleTouch(e)) return true;
         if (gestures != null) gestures.onTouchEvent(e);
         return super.dispatchTouchEvent(e);
+    }
+
+    // ---- home ko khali thau ma 3 choti tap = lock screen ----
+    private int tapN = 0;
+    private long tapLastT = 0L;
+    private long tapDownT = 0L;
+    private float tapDx;
+    private float tapDy;
+
+    private boolean emptyHome(float x, float y) {
+        if (liveHit(clockBox, x, y) || liveHit(dayView, x, y) || liveHitFavRow(x, y)) return false;
+        if (liveHit(alphabetBar, x, y) || liveHit(searchButton, x, y)) return false;
+        if (customWidget != null && customWidget.has() && liveHit(customWidget.getView(), x, y)) return false;
+        return true;
+    }
+
+    private boolean tripleTap(MotionEvent e) {
+        int a = e.getActionMasked();
+        float slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop() * 2f;
+        if (a == MotionEvent.ACTION_DOWN) {
+            tapDownT = e.getEventTime();
+            tapDx = e.getRawX();
+            tapDy = e.getRawY();
+            return false;
+        }
+        if (a == MotionEvent.ACTION_MOVE) {
+            if (Math.hypot(e.getRawX() - tapDx, e.getRawY() - tapDy) > slop) tapDownT = 0L;
+            return false;
+        }
+        if (a == MotionEvent.ACTION_CANCEL || a == MotionEvent.ACTION_POINTER_DOWN) {
+            tapDownT = 0L;
+            tapN = 0;
+            return false;
+        }
+        if (a != MotionEvent.ACTION_UP) return false;
+        boolean tap = tapDownT > 0L && e.getEventTime() - tapDownT < 350L
+            && Math.hypot(e.getRawX() - tapDx, e.getRawY() - tapDy) <= slop;
+        tapDownT = 0L;
+        if (!tap || !prefs.getBoolean("triple_lock", true) || !liveHomeIdle()
+                || !emptyHome(e.getRawX(), e.getRawY())) {
+            tapN = 0;
+            return false;
+        }
+        long now = e.getEventTime();
+        tapN = (now - tapLastT < 450L) ? tapN + 1 : 1;
+        tapLastT = now;
+        if (tapN >= 3) {
+            tapN = 0;
+            showLockNow();
+            return true;
+        }
+        return false;
     }
 
     private void handleDrag(MotionEvent e) {
@@ -3464,6 +3640,11 @@ public class MainActivity extends Activity {
 
     // ---------- settings: main list of groups, each group opens its own sheet ----------
     private LinearLayout settingsBox(String title, final Dialog d, boolean back) {
+        return settingsBoxTo(title, d, back ? (Runnable) this::showSettings : null);
+    }
+
+    /** parent != null bhane "<" back: parent page ma jancha */
+    private LinearLayout settingsBoxTo(String title, final Dialog d, final Runnable parent) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(24), dp(20), dp(24), dp(28));
@@ -3473,15 +3654,13 @@ public class MainActivity extends Activity {
         bg.setCornerRadii(new float[] { r, r, r, r, 0, 0, 0, 0 });
         box.setBackground(bg);
         TextView ht = new TextView(this);
-        ht.setText(back ? "\u2039  " + title : title);
+        ht.setText(parent != null ? "‹  " + title : title);
         ht.setTextColor(0xFF111111);
         ht.setTextSize(24);
         ht.setPadding(0, 0, 0, dp(12));
-        if (back) {
-            ht.setOnClickListener(v -> {
-                showSettings();
-            });
-            backTo(d, this::showSettings);
+        if (parent != null) {
+            ht.setOnClickListener(v -> parent.run());
+            backTo(d, parent);
         }
         box.addView(ht);
         return box;
@@ -3659,11 +3838,25 @@ public class MainActivity extends Activity {
         final Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box = settingsBox("Home screen layout", d, true);
+        addTapRow(box, "Favourite layout", "Layout, position, grid, app list glass, blur",
+            () -> showFavLayoutSettings());
+        addTapRow(box, "Side button & tab", "Tab bar, side button, drawer line, line thickness",
+            () -> showSideSettings());
+        addTapRow(box, "Day page (MONDAY)", "Ghadi, din, notification: alag alag size ra colour",
+            () -> showDayStyle());
         addTapRow(box, "Music card reset", "Music card lai default jaga ma farkaaunus (abhi drag garera rakhna milchha)", () -> {
             prefs.edit().remove("media_tx").remove("media_ty").remove("media_w").remove("media_h").apply();
             applyMediaPos();
             showLayoutSettings();
         });
+        addSwitchRow(box, "Swipe gestures (down = notifications, up = search)", "gestures", () -> {});
+        showSettingsSheet(d, box);
+    }
+
+    private void showFavLayoutSettings() {
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = settingsBoxTo("Favourite layout", d, this::showLayoutSettings);
         addChoiceRow(box, "Favourites layout", "favlayout", "free",
             new String[] { "free", "vertical", "grid" },
             new String[] { "Free", "Vertical line", "Grid" },
@@ -3693,20 +3886,6 @@ public class MainActivity extends Activity {
             new String[] { "soft", "medium", "strong" },
             new String[] { "Soft", "Medium", "Strong" },
             () -> {});
-        addSwitchRow(box, "Swipe gestures (down = notifications, up = search)", "gestures", () -> {});
-        addSwitchRow(box, "Bottom tab bar (Home, Calendar, Music, Weather)", "navbar", () -> applyTabBar());
-        addSwitchRow(box, "Side button (right side ma tap = menu)", "sidebtn", () -> applySideBtn());
-        addSwitchRow(box, "Drawer ma line (app ko beech)", "drawer_lines", () -> {});
-        addChoiceRow(box, "Side button tap", "side_tap", "menu",
-            new String[] { "menu", "search", "calendar", "music", "weather", "settings", "none" },
-            new String[] { "Menu", "Search", "Calendar", "Music", "Weather", "Settings", "Kehi chhaina" },
-            () -> {});
-        addChoiceRow(box, "Side button swipe up", "side_swipe", "none",
-            new String[] { "menu", "search", "calendar", "music", "weather", "settings", "none" },
-            new String[] { "Menu", "Search", "Calendar", "Music", "Weather", "Settings", "Kehi chhaina" },
-            () -> {});
-        addSeekRow(box, "Line thickness (page line ra side button)", "line_w", 1f, 6f, 2f, () -> applyLineStyle());
-
         boolean blurOk = false;
         if (Build.VERSION.SDK_INT >= 31) {
             WindowManager wmx = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
@@ -3722,42 +3901,77 @@ public class MainActivity extends Activity {
         showSettingsSheet(d, box);
     }
 
+    private void showSideSettings() {
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = settingsBoxTo("Side button & tab", d, this::showLayoutSettings);
+        addSwitchRow(box, "Bottom tab bar (Home, Calendar, Music, Weather)", "navbar", () -> applyTabBar());
+        addSwitchRow(box, "Side button (right side ma tap = menu)", "sidebtn", () -> applySideBtn());
+        addSwitchRow(box, "Drawer ma line (app ko beech)", "drawer_lines", () -> {});
+        addChoiceRow(box, "Side button tap", "side_tap", "menu",
+            new String[] { "menu", "search", "calendar", "music", "weather", "settings", "none" },
+            new String[] { "Menu", "Search", "Calendar", "Music", "Weather", "Settings", "Kehi chhaina" },
+            () -> {});
+        addChoiceRow(box, "Side button swipe up", "side_swipe", "none",
+            new String[] { "menu", "search", "calendar", "music", "weather", "settings", "none" },
+            new String[] { "Menu", "Search", "Calendar", "Music", "Weather", "Settings", "Kehi chhaina" },
+            () -> {});
+        addSeekRow(box, "Line thickness (page line ra side button)", "line_w", 1f, 6f, 2f, () -> applyLineStyle());
+        showSettingsSheet(d, box);
+    }
+
     private void showDateClockSettings() {
         final Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box = settingsBox("Date & Clock", d, true);
+        addTapRow(box, "Clock", "Stacked, style, opacity, analog colours", () -> showClockTopic());
+        addTapRow(box, "Weather", "Show under date, city, unit", () -> showWeatherTopic());
+        addSwitchRow(box, "Show battery % under the date", "showbat", () -> refreshInfo());
+        showSettingsSheet(d, box);
+    }
+
+    private void showClockTopic() {
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = settingsBoxTo("Clock", d, this::showDateClockSettings);
         addSwitchRow(box, "Stacked clock (hour over minute)", "stacked", () -> applyClockStyle());
-        addTapRow(box, "Clock style", "Digital and analog styles", () -> { showClockStyles(this::showDateClockSettings); });
+        addTapRow(box, "Clock style", "Digital and analog styles", () -> { showClockStyles(this::showClockTopic); });
         addSeekRow(box, "Clock opacity", "clk_alpha", 0.15f, 1f, 1f, null);
         addTapRow(box, "Analog clock: number colour", "Auto = follows text colour",
-            () -> { showColorPicker("Number colour", "clk_nums", () -> applyAnalogColors(), this::showDateClockSettings); });
+            () -> { showColorPicker("Number colour", "clk_nums", () -> applyAnalogColors(), this::showClockTopic); });
         addTapRow(box, "Analog clock: hands colour", "Hour and minute hands",
-            () -> { showColorPicker("Hands colour", "clk_hands", () -> applyAnalogColors(), this::showDateClockSettings); });
+            () -> { showColorPicker("Hands colour", "clk_hands", () -> applyAnalogColors(), this::showClockTopic); });
+        showSettingsSheet(d, box);
+    }
+
+    private void showWeatherTopic() {
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = settingsBoxTo("Weather", d, this::showDateClockSettings);
         addSwitchRow(box, "Show weather under the date", "weather", () -> {
             refreshInfo();
             refreshWeather(false);
         });
         TextView cityRow = new TextView(this);
-        cityRow.setText("Weather city: " + prefs.getString("wcity", "Kathmandu") + "  \u203A");
+        cityRow.setText("Weather city: " + prefs.getString("wcity", "Kathmandu") + "  ›");
         cityRow.setTextColor(0xFF111111);
         cityRow.setTextSize(18);
         cityRow.setPadding(0, dp(12), 0, dp(12));
         cityRow.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                showCityDialog(MainActivity.this::showDateClockSettings);
+                showCityDialog(MainActivity.this::showWeatherTopic);
             }
         });
         box.addView(cityRow);
         addChoiceRow(box, "Temperature unit", "wunit", "c",
             new String[] { "c", "f" },
-            new String[] { "\u00B0C", "\u00B0F" },
+            new String[] { "°C", "°F" },
             () -> {
                 prefs.edit().remove("wtext").remove("wtime").apply();
                 refreshInfo();
                 refreshWeather(true);
             });
-        addSwitchRow(box, "Show battery % under the date", "showbat", () -> refreshInfo());
         showSettingsSheet(d, box);
     }
 
