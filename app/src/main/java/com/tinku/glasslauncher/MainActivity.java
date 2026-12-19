@@ -138,7 +138,7 @@ public class MainActivity extends Activity {
         searchButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                showSearch();
+                runSearchButton();
             }
         });
 
@@ -200,7 +200,15 @@ public class MainActivity extends Activity {
             }
         });
 
-        searchAdapter = new AppAdapter(this, searchApps, R.layout.item_app_icon);
+        searchAdapter = new AppAdapter(this, searchApps, R.layout.item_app_icon) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                View v = super.getView(position, convertView, parent);
+                TextView tv = v.findViewById(R.id.textViewAppName);
+                if (tv != null) tv.setTextColor(searchTextColor());
+                return v;
+            }
+        };
         listViewSearch.setAdapter(searchAdapter);
         listViewSearch.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override
@@ -905,26 +913,26 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(24), dp(22), dp(24), dp(24));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFFF1F1F1);
+        bg.setColor(cPanel());
         float r = dp(28);
         bg.setCornerRadii(new float[] { r, r, r, r, 0, 0, 0, 0 });
         box.setBackground(bg);
 
         TextView title = new TextView(this);
         title.setText("Weather city");
-        title.setTextColor(0xFF111111);
+        title.setTextColor(cText());
         title.setTextSize(22);
         title.setPadding(0, 0, 0, dp(14));
         box.addView(title);
 
         final EditText input = new EditText(this);
         input.setSingleLine(true);
-        input.setTextColor(0xFF111111);
+        input.setTextColor(cText());
         input.setTextSize(20);
         input.setText(prefs.getString("wcity", "Kathmandu"));
         input.setSelectAllOnFocus(true);
         GradientDrawable ibg = new GradientDrawable();
-        ibg.setColor(0xFFFFFFFF);
+        ibg.setColor(cCard());
         ibg.setCornerRadius(dp(14));
         ibg.setStroke(dp(1), 0xFFB0B0B0);
         input.setBackground(ibg);
@@ -1001,6 +1009,7 @@ public class MainActivity extends Activity {
                 if (dy > 0) {
                     expandNotifications();
                 } else {
+                    if (!prefs.getBoolean("swipe_search", true)) return false;
                     showSearch();
                 }
                 return true;
@@ -1637,13 +1646,13 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(24), dp(20), dp(24), dp(28));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFFF1F1F1);
+        bg.setColor(cPanel());
         float r = dp(28);
         bg.setCornerRadii(new float[] { r, r, r, r, 0, 0, 0, 0 });
         box.setBackground(bg);
         TextView ht = new TextView(this);
         ht.setText(title);
-        ht.setTextColor(0xFF111111);
+        ht.setTextColor(cText());
         ht.setTextSize(24);
         ht.setPadding(0, 0, 0, dp(8));
         box.addView(ht);
@@ -1665,13 +1674,13 @@ public class MainActivity extends Activity {
         row.setPadding(0, dp(12), 0, dp(12));
         TextView t = new TextView(this);
         t.setText(label + "  \u203A");
-        t.setTextColor(0xFF111111);
+        t.setTextColor(cText());
         t.setTextSize(17);
         row.addView(t);
         if (sub != null) {
             TextView s = new TextView(this);
             s.setText(sub);
-            s.setTextColor(0xFF666666);
+            s.setTextColor(cSub());
             s.setTextSize(13);
             row.addView(s);
         }
@@ -1684,7 +1693,7 @@ public class MainActivity extends Activity {
                             final float min, final float max, final float def, final Runnable onChange) {
         TextView t = new TextView(this);
         t.setText(label);
-        t.setTextColor(0xFF111111);
+        t.setTextColor(cText());
         t.setTextSize(16);
         t.setPadding(0, dp(12), 0, 0);
         box.addView(t);
@@ -1720,7 +1729,7 @@ public class MainActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(18), dp(15), dp(16), dp(15));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFFF5F5F5);
+        bg.setColor(cCard());
         bg.setCornerRadius(dp(22));
         row.setBackground(bg);
         row.setAlpha(enabled ? 1f : 0.5f);
@@ -1728,7 +1737,7 @@ public class MainActivity extends Activity {
         TextView g = new TextView(this);
         g.setText(glyph);
         g.setTextSize(22);
-        g.setTextColor(0xFF333333);
+        g.setTextColor(cText());
         g.setGravity(Gravity.CENTER);
         row.addView(g, new LinearLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -1737,13 +1746,13 @@ public class MainActivity extends Activity {
         col.setPadding(dp(12), 0, dp(8), 0);
         TextView t = new TextView(this);
         t.setText(title);
-        t.setTextColor(0xFF222222);
+        t.setTextColor(cText());
         t.setTextSize(18);
         col.addView(t);
         if (sub != null) {
             TextView s = new TextView(this);
             s.setText(sub);
-            s.setTextColor(0xFF666666);
+            s.setTextColor(cSub());
             s.setTextSize(14);
             col.addView(s);
         }
@@ -1752,14 +1761,15 @@ public class MainActivity extends Activity {
         if (key != null) {
             final android.widget.Switch sw = new android.widget.Switch(this);
             sw.setChecked(prefs.getBoolean(key, false));
+            final TextView stv = attachSwitch(row, sw);
             sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
                 @Override
                 public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
                     prefs.edit().putBoolean(key, on).apply();
+                    paintState(stv, on);
                     if (change != null) change.run();
                 }
             });
-            row.addView(sw);
             if (tap == null) {
                 row.setOnClickListener(v -> sw.toggle());
             } else {
@@ -1769,7 +1779,7 @@ public class MainActivity extends Activity {
             TextView ch = new TextView(this);
             ch.setText("\u203A");
             ch.setTextSize(26);
-            ch.setTextColor(0xFF555555);
+            ch.setTextColor(cSub());
             row.addView(ch);
             row.setOnClickListener(v -> {
                 if (tap != null) tap.run();
@@ -1796,7 +1806,7 @@ public class MainActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText("Tinku widget");
-        title.setTextColor(0xFF333333);
+        title.setTextColor(cText());
         title.setTextSize(28);
         title.setPadding(dp(8), 0, 0, dp(14));
         box.addView(title);
@@ -1899,7 +1909,7 @@ public class MainActivity extends Activity {
         };
         panel.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFFEBEBEB);
+        bg.setColor(cPanel());
         float r = dp(30);
         bg.setCornerRadii(new float[] { r, r, r, r, 0, 0, 0, 0 });
         panel.setBackground(bg);
@@ -2089,21 +2099,21 @@ public class MainActivity extends Activity {
     private void showFontPicker() {
         final Dialog d = new Dialog(this, android.R.style.Theme_DeviceDefault_Light_NoActionBar);
         ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(0xFFEBEBEB);
+        sv.setBackgroundColor(cBg());
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(16), dp(8), dp(16), dp(32));
         TextView title = new TextView(this);
         title.setText("Font style");
         title.setTextSize(28);
-        title.setTextColor(0xFF777777);
+        title.setTextColor(cSub());
         title.setGravity(Gravity.CENTER);
         title.setPadding(0, dp(48), 0, dp(8));
         col.addView(title);
         TextView hint = new TextView(this);
         hint.setText("Tap a font to use it. Settings > Apply font to decides where it shows.");
         hint.setTextSize(14);
-        hint.setTextColor(0xFF777777);
+        hint.setTextColor(cSub());
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(dp(8), 0, dp(8), dp(16));
         col.addView(hint);
@@ -2119,11 +2129,11 @@ public class MainActivity extends Activity {
             Typeface tf = FontKit.load(this, it[1]);
             if (tf != null) row.setTypeface(tf);
             row.setTextSize(20);
-            row.setTextColor(0xFF111111);
+            row.setTextColor(cText());
             row.setPadding(dp(18), dp(14), dp(18), dp(14));
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(dp(16));
-            g.setColor(on ? 0xFFB2DFDB : 0xFFFFFFFF);
+            g.setColor(on ? (isDarkUi() ? 0xFF1F4D47 : 0xFFB2DFDB) : cCard());
             row.setBackground(g);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2144,14 +2154,14 @@ public class MainActivity extends Activity {
     private void showClockStyles(final Runnable parent) {
         final Dialog d = new Dialog(this, android.R.style.Theme_DeviceDefault_Light_NoActionBar);
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
-        sv.setBackgroundColor(0xFFEBEBEB);
+        sv.setBackgroundColor(cBg());
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(8), dp(8), dp(8), dp(24));
         TextView title = new TextView(this);
         title.setText("Clock style");
         title.setTextSize(30);
-        title.setTextColor(0xFF777777);
+        title.setTextColor(cSub());
         title.setGravity(Gravity.CENTER);
         title.setPadding(0, dp(56), 0, dp(24));
         col.addView(title);
@@ -3025,6 +3035,10 @@ public class MainActivity extends Activity {
             if (res != RESULT_OK && android.os.SystemClock.uptimeMillis() - roleAskT < 600L) openHomeSettings();
             return;
         }
+        if ((req == REQ_SETBG || req == REQ_DRAWBG || req == REQ_SEARCHBG) && res == RESULT_OK && data != null && data.getData() != null) {
+            saveBgPhoto(req == REQ_SETBG ? "set_bgfile" : (req == REQ_DRAWBG ? "draw_bgfile" : "search_bgfile"), data.getData());
+            return;
+        }
         if (customWidget != null && customWidget.handleResult(req, res)) return;
         if (req != REQ_LOCKBG || res != RESULT_OK || data == null || data.getData() == null) return;
         try {
@@ -3488,17 +3502,19 @@ public class MainActivity extends Activity {
 
         TextView tv = new TextView(this);
         tv.setText(label);
-        tv.setTextColor(0xFF111111);
+        tv.setTextColor(cText());
         tv.setTextSize(18);
         row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Switch sw = new Switch(this);
+        final Switch sw = new Switch(this);
         sw.setChecked(prefs.getBoolean(key, false));
+        final TextView stv = attachSwitch(row, sw);
         sw.setOnCheckedChangeListener((b, on) -> {
             prefs.edit().putBoolean(key, on).apply();
+            paintState(stv, on);
             onChange.run();
         });
-        row.addView(sw);
+        row.setOnClickListener(v -> sw.toggle());
         box.addView(row, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
@@ -3509,9 +3525,9 @@ public class MainActivity extends Activity {
             boolean on = values[i].equals(cur);
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(dp(20));
-            g.setColor(on ? 0xFF00796B : 0xFFDDDDDD);
+            g.setColor(on ? 0xFF00796B : (isDarkUi() ? 0xFF3A3A3A : 0xFFDDDDDD));
             chips.get(i).setBackground(g);
-            chips.get(i).setTextColor(on ? 0xFFFFFFFF : 0xFF111111);
+            chips.get(i).setTextColor(on ? 0xFFFFFFFF : cText());
         }
     }
 
@@ -3531,12 +3547,12 @@ public class MainActivity extends Activity {
         row.setPadding(0, dp(12), 0, dp(12));
         TextView t = new TextView(this);
         t.setText(label + "  \u203A");
-        t.setTextColor(0xFF111111);
+        t.setTextColor(cText());
         t.setTextSize(18);
         row.addView(t);
         final TextView sub = new TextView(this);
         sub.setText(choiceName(key, def, values, names));
-        sub.setTextColor(0xFF00695C);
+        sub.setTextColor(cAccent());
         sub.setTextSize(14);
         row.addView(sub);
         row.setOnClickListener(v -> showChoicePage(label, key, def, values, names, () -> {
@@ -3551,11 +3567,11 @@ public class MainActivity extends Activity {
         GradientDrawable outer = new GradientDrawable();
         outer.setShape(GradientDrawable.OVAL);
         outer.setColor(0x00000000);
-        outer.setStroke(dp(2), on ? 0xFFA6F5EA : 0xFFFFFFFF);
+        outer.setStroke(dp(2), on ? cAccent() : cSub());
         if (!on) return outer;
         GradientDrawable inner = new GradientDrawable();
         inner.setShape(GradientDrawable.OVAL);
-        inner.setColor(0xFFA6F5EA);
+        inner.setColor(cAccent());
         android.graphics.drawable.LayerDrawable ld =
             new android.graphics.drawable.LayerDrawable(new Drawable[] { outer, inner });
         ld.setLayerInset(1, dp(6), dp(6), dp(6), dp(6));
@@ -3567,7 +3583,7 @@ public class MainActivity extends Activity {
         final Dialog d = new Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFF000000);
+        applySettingsBg(root);
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -3576,7 +3592,7 @@ public class MainActivity extends Activity {
         TextView back = new TextView(this);
         back.setText("\u2190");
         back.setTextSize(28);
-        back.setTextColor(0xFFFFFFFF);
+        back.setTextColor(cText());
         back.setPadding(dp(8), 0, dp(8), 0);
         back.setOnClickListener(v -> d.dismiss());
         bar.addView(back);
@@ -3584,7 +3600,7 @@ public class MainActivity extends Activity {
         tt.setText(title);
         tt.setTextSize(24);
         tt.setTypeface(Typeface.DEFAULT_BOLD);
-        tt.setTextColor(0xFFFFFFFF);
+        tt.setTextColor(cText());
         tt.setPadding(dp(20), 0, 0, 0);
         bar.addView(tt);
         root.addView(bar);
@@ -3601,7 +3617,7 @@ public class MainActivity extends Activity {
             r.setGravity(Gravity.CENTER_VERTICAL);
             r.setPadding(dp(24), dp(26), dp(24), dp(26));
             GradientDrawable rb = new GradientDrawable();
-            rb.setColor(0xFF1E2229);
+            rb.setColor(cCard());
             rb.setCornerRadius(dp(16));
             r.setBackground(rb);
             View radio = new View(this);
@@ -3610,7 +3626,7 @@ public class MainActivity extends Activity {
             TextView nm = new TextView(this);
             nm.setText(names[i]);
             nm.setTextSize(20);
-            nm.setTextColor(0xFFFFFFFF);
+            nm.setTextColor(cText());
             nm.setPadding(dp(20), 0, 0, 0);
             r.addView(nm);
             r.setOnClickListener(v -> {
@@ -3630,6 +3646,7 @@ public class MainActivity extends Activity {
         d.show();
         if (d.getWindow() != null) {
             d.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            styleBars(d.getWindow());
         }
     }
 
@@ -3637,7 +3654,7 @@ public class MainActivity extends Activity {
                               final String[] values, String[] names, final Runnable onChange) {
         TextView tv = new TextView(this);
         tv.setText(label);
-        tv.setTextColor(0xFF111111);
+        tv.setTextColor(cText());
         tv.setTextSize(18);
         tv.setPadding(0, dp(12), 0, dp(8));
         box.addView(tv);
@@ -3679,13 +3696,13 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(24), dp(20), dp(24), dp(28));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFFF1F1F1);
+        bg.setColor(cPanel());
         float r = dp(28);
         bg.setCornerRadii(new float[] { r, r, r, r, 0, 0, 0, 0 });
         box.setBackground(bg);
         TextView ht = new TextView(this);
         ht.setText(parent != null ? "‹  " + title : title);
-        ht.setTextColor(0xFF111111);
+        ht.setTextColor(cText());
         ht.setTextSize(24);
         ht.setPadding(0, 0, 0, dp(12));
         if (parent != null) {
@@ -3715,7 +3732,7 @@ public class MainActivity extends Activity {
         row.setPadding(dp(16), dp(14), dp(16), dp(14));
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(dp(18));
-        g.setColor(0xFFFFFFFF);
+        g.setColor(cCard());
         row.setBackground(g);
 
         TextView ic = new TextView(this);
@@ -3733,12 +3750,12 @@ public class MainActivity extends Activity {
         tx.setPadding(dp(14), 0, dp(8), 0);
         TextView t = new TextView(this);
         t.setText(title);
-        t.setTextColor(0xFF111111);
+        t.setTextColor(cText());
         t.setTextSize(18);
         tx.addView(t);
         TextView st = new TextView(this);
         st.setText(sub);
-        st.setTextColor(0xFF666666);
+        st.setTextColor(cSub());
         st.setTextSize(13);
         tx.addView(st);
         row.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -3746,7 +3763,7 @@ public class MainActivity extends Activity {
         TextView ch = new TextView(this);
         ch.setText("\u203A");
         ch.setTextSize(26);
-        ch.setTextColor(0xFF888888);
+        ch.setTextColor(cSub());
         row.addView(ch);
 
         row.setOnClickListener(v -> r.run());
@@ -4002,6 +4019,277 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ===== Theme-aware colours: settings follow the phone's light / dark mode =====
+    private boolean isDarkUi() {
+        String m = prefs.getString("ui_theme", "auto");
+        if ("dark".equals(m)) return true;
+        if ("light".equals(m)) return false;
+        return (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+            == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private int cBg() { return isDarkUi() ? 0xFF141414 : 0xFFF4F4F4; }
+    private int cPanel() { return isDarkUi() ? 0xFF1E1E1E : 0xFFF1F1F1; }
+    private int cCard() { return isDarkUi() ? 0xFF2A2A2A : 0xFFFFFFFF; }
+    private int cText() { return isDarkUi() ? 0xFFF2F2F2 : 0xFF111111; }
+    private int cSub() { return isDarkUi() ? 0xFFBDBDBD : 0xFF555555; }
+    private int cAccent() { return isDarkUi() ? 0xFF4DD0B8 : 0xFF00796B; }
+
+    /** Status / navigation bar colour and icon tone to match the settings background. */
+    private void styleBars(Window w) {
+        if (w == null) return;
+        w.setStatusBarColor(cBg());
+        w.setNavigationBarColor(cBg());
+        int flags = 0;
+        if (!isDarkUi()) {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        w.getDecorView().setSystemUiVisibility(flags);
+    }
+
+    /** Clear on/off switch: strong coloured track, bold ON / OFF word beside it. */
+    private TextView attachSwitch(LinearLayout row, android.widget.Switch sw) {
+        boolean dk = isDarkUi();
+        int[][] st = new int[][] { { android.R.attr.state_checked }, {} };
+        sw.setThumbTintList(new android.content.res.ColorStateList(st,
+            new int[] { 0xFFFFFFFF, dk ? 0xFFE0E0E0 : 0xFFFFFFFF }));
+        sw.setTrackTintList(new android.content.res.ColorStateList(st,
+            new int[] { dk ? 0xFF26A69A : 0xFF00796B, dk ? 0xFF707070 : 0xFF8A8A8A }));
+        TextView t = new TextView(this);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextSize(13);
+        t.setPadding(0, 0, dp(10), 0);
+        paintState(t, sw.isChecked());
+        row.addView(t);
+        row.addView(sw);
+        return t;
+    }
+
+    private void paintState(TextView t, boolean on) {
+        t.setText(on ? "ON" : "OFF");
+        t.setTextColor(on ? (isDarkUi() ? 0xFF4DD0B8 : 0xFF00796B) : cSub());
+    }
+
+    // ===== Background photos (settings pages, app list) =====
+    private static final int REQ_SETBG = 3232;
+    private static final int REQ_DRAWBG = 3233;
+    private static final int REQ_SEARCHBG = 3234;
+
+    private boolean hasSearchPhoto() {
+        String p = prefs.getString("search_bgfile", "");
+        return p.length() > 0 && new java.io.File(p).exists();
+    }
+
+    private int searchTextColor() {
+        return hasSearchPhoto() ? 0xFFFFFFFF : cText();
+    }
+
+    /** Search screen: own solid background (home screen not visible) - photo or light/dark theme. */
+    private void applySearchBg() {
+        if (hasSearchPhoto()) {
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            android.graphics.Bitmap b = decodeCropped(prefs.getString("search_bgfile", ""),
+                dm.widthPixels, dm.heightPixels, false);
+            if (b != null) {
+                searchOverlay.setBackground(new android.graphics.drawable.LayerDrawable(new Drawable[] {
+                    new android.graphics.drawable.BitmapDrawable(getResources(), b),
+                    new ColorDrawable(0xB0000000) }));
+            } else {
+                searchOverlay.setBackgroundColor(0xFF141414);
+            }
+        } else {
+            searchOverlay.setBackgroundColor(cBg());
+        }
+        searchInput.setTextColor(searchTextColor());
+        searchInput.setHintTextColor(hasSearchPhoto() ? 0x99FFFFFF : cSub());
+        searchAdapter.notifyDataSetChanged();
+    }
+    private android.graphics.Bitmap setBgCache;
+    private String setBgCachePath = "";
+
+    /** Photo ko center-crop (w x h); right = true bhane dahine kona rounded. */
+    private android.graphics.Bitmap decodeCropped(String path, int w, int h, boolean roundRight) {
+        try {
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(path, o);
+            int sample = 1;
+            while (o.outWidth / (sample * 2) >= w && o.outHeight / (sample * 2) >= h) sample *= 2;
+            o.inJustDecodeBounds = false;
+            o.inSampleSize = sample;
+            android.graphics.Bitmap src = android.graphics.BitmapFactory.decodeFile(path, o);
+            if (src == null) return null;
+            float sc = Math.max((float) w / src.getWidth(), (float) h / src.getHeight());
+            int cw = Math.min(src.getWidth(), Math.round(w / sc));
+            int ch = Math.min(src.getHeight(), Math.round(h / sc));
+            android.graphics.Bitmap crop = android.graphics.Bitmap.createBitmap(src,
+                (src.getWidth() - cw) / 2, (src.getHeight() - ch) / 2, cw, ch);
+            android.graphics.Bitmap out = android.graphics.Bitmap.createScaledBitmap(crop, w, h, true);
+            if (!roundRight) return out;
+            android.graphics.Bitmap rounded = android.graphics.Bitmap.createBitmap(w, h,
+                android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas c = new android.graphics.Canvas(rounded);
+            float rr = dp(30);
+            android.graphics.Path pth = new android.graphics.Path();
+            pth.addRoundRect(new RectF(0, 0, w, h), new float[] { 0, 0, rr, rr, rr, rr, 0, 0 },
+                android.graphics.Path.Direction.CW);
+            c.clipPath(pth);
+            c.drawBitmap(out, 0, 0, null);
+            return rounded;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** Settings page background: chosen photo (with a readable tint) or plain light / dark colour. */
+    private void applySettingsBg(View v) {
+        String p = prefs.getString("set_bgfile", "");
+        if (p.length() > 0 && new java.io.File(p).exists()) {
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            if (setBgCache == null || !p.equals(setBgCachePath)) {
+                setBgCache = decodeCropped(p, dm.widthPixels, dm.heightPixels, false);
+                setBgCachePath = p;
+            }
+            if (setBgCache != null) {
+                android.graphics.drawable.BitmapDrawable bd =
+                    new android.graphics.drawable.BitmapDrawable(getResources(), setBgCache);
+                ColorDrawable tint = new ColorDrawable(isDarkUi() ? 0xA0000000 : 0xB0FFFFFF);
+                v.setBackground(new android.graphics.drawable.LayerDrawable(new Drawable[] { bd, tint }));
+                return;
+            }
+        }
+        v.setBackgroundColor(cBg());
+    }
+
+    /** App list window background when a photo is chosen; null = normal glass look. */
+    private Drawable drawerPhoto() {
+        String p = prefs.getString("draw_bgfile", "");
+        if (p.length() == 0 || !new java.io.File(p).exists()) return null;
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        android.graphics.Bitmap b = decodeCropped(p, dm.widthPixels / 2, dm.heightPixels, true);
+        if (b == null) return null;
+        GradientDrawable tint = new GradientDrawable();
+        tint.setColor(0x80000000);
+        float rr = dp(30);
+        tint.setCornerRadii(new float[] { 0, 0, rr, rr, rr, rr, 0, 0 });
+        return new android.graphics.drawable.LayerDrawable(new Drawable[] {
+            new android.graphics.drawable.BitmapDrawable(getResources(), b), tint });
+    }
+
+    private void pickBgPhoto(int req) {
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("image/*");
+            startActivityForResult(i, req);
+        } catch (Throwable t) {
+            Toast.makeText(this, "Could not open gallery", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void saveBgPhoto(String key, Uri uri) {
+        try {
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            java.io.InputStream in = getContentResolver().openInputStream(uri);
+            android.graphics.BitmapFactory.decodeStream(in, null, o);
+            in.close();
+            int sample = 1;
+            while (Math.max(o.outWidth, o.outHeight) / sample > 2400) sample *= 2;
+            o.inJustDecodeBounds = false;
+            o.inSampleSize = sample;
+            in = getContentResolver().openInputStream(uri);
+            android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeStream(in, null, o);
+            in.close();
+            if (bmp == null) throw new RuntimeException("decode");
+            java.io.File out = new java.io.File(getFilesDir(), key + "_" + System.currentTimeMillis() + ".jpg");
+            java.io.FileOutputStream fo = new java.io.FileOutputStream(out);
+            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, fo);
+            fo.close();
+            String old = prefs.getString(key, "");
+            prefs.edit().putString(key, out.getAbsolutePath()).apply();
+            if (old.length() > 0) new java.io.File(old).delete();
+            setBgCache = null;
+            Toast.makeText(this, "Background set", Toast.LENGTH_SHORT).show();
+            showBackgroundSettings();
+        } catch (Throwable t) {
+            Toast.makeText(this, "Could not use that photo", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void removeBgPhoto(String key) {
+        String old = prefs.getString(key, "");
+        if (old.length() > 0) new java.io.File(old).delete();
+        prefs.edit().remove(key).apply();
+        setBgCache = null;
+        Toast.makeText(this, "Photo removed", Toast.LENGTH_SHORT).show();
+        showBackgroundSettings();
+    }
+
+    private void showBackgroundSettings() {
+        NPage pg = new NPage("Backgrounds", null, this::showThemeSettings);
+        boolean hasSet = prefs.getString("set_bgfile", "").length() > 0;
+        boolean hasDraw = prefs.getString("draw_bgfile", "").length() > 0;
+        pg.header("Settings pages");
+        pg.row("\u25A3", "Choose from gallery", hasSet ? "Photo is set" : "Plain light / dark colour",
+            () -> pickBgPhoto(REQ_SETBG));
+        if (hasSet) pg.row("\u2715", "Remove photo", "Back to plain colour", () -> removeBgPhoto("set_bgfile"));
+        pg.header("App list");
+        pg.row("\u25A3", "Choose from gallery", hasDraw ? "Photo is set" : "Normal glass look",
+            () -> pickBgPhoto(REQ_DRAWBG));
+        if (hasDraw) pg.row("\u2715", "Remove photo", "Back to glass look", () -> removeBgPhoto("draw_bgfile"));
+        boolean hasSearch = hasSearchPhoto();
+        pg.header("Search screen");
+        pg.row("\u25A3", "Choose from gallery", hasSearch ? "Photo is set" : "Follows phone light / dark theme",
+            () -> pickBgPhoto(REQ_SEARCHBG));
+        if (hasSearch) pg.row("\u2715", "Remove photo", "Back to light / dark theme", () -> removeBgPhoto("search_bgfile"));
+        pg.show();
+    }
+
+    // ===== Search button: open any app instead of search =====
+    private String searchBtnLabel() {
+        String sel = prefs.getString("search_btn_app", "");
+        if (sel.length() > 0) {
+            for (ResolveInfo ri : installedApps) {
+                if ((ri.activityInfo.packageName + "/" + ri.activityInfo.name).equals(sel)) return labelOf(ri);
+            }
+        }
+        return "Search apps (default)";
+    }
+
+    private void runSearchButton() {
+        String sel = prefs.getString("search_btn_app", "");
+        if (sel.length() > 0) {
+            for (ResolveInfo ri : installedApps) {
+                if ((ri.activityInfo.packageName + "/" + ri.activityInfo.name).equals(sel)) {
+                    launchApp(ri);
+                    return;
+                }
+            }
+        }
+        showSearch();
+    }
+
+    private void pickSearchButtonApp(final Runnable done) {
+        final List<String> names = new ArrayList<String>();
+        final List<String> ids = new ArrayList<String>();
+        names.add("Search apps (default)");
+        ids.add("");
+        for (ResolveInfo ri : installedApps) {
+            names.add(labelOf(ri));
+            ids.add(ri.activityInfo.packageName + "/" + ri.activityInfo.name);
+        }
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("Search button opens")
+            .setItems(names.toArray(new String[0]), (dl, which) -> {
+                prefs.edit().putString("search_btn_app", ids.get(which)).apply();
+                if (done != null) done.run();
+            })
+            .setNegativeButton("Cancel", null)
+            .show();
+    }
+
     // ===== Niagara jasto dark settings pages =====
     private final class NPage {
         final Dialog d;
@@ -4011,14 +4299,14 @@ public class MainActivity extends Activity {
         NPage(String title, String sub, Runnable parent) {
             d = new Dialog(MainActivity.this, android.R.style.Theme_DeviceDefault_NoActionBar);
             sv = new ScrollView(MainActivity.this);
-            sv.setBackgroundColor(0xFF141414);
+            applySettingsBg(sv);
             sv.setVerticalScrollBarEnabled(false);
             col = new LinearLayout(MainActivity.this);
             col.setOrientation(LinearLayout.VERTICAL);
             col.setPadding(dp(20), 0, dp(20), dp(56));
             TextView t = new TextView(MainActivity.this);
             t.setText(title);
-            t.setTextColor(0xFFE6E6E6);
+            t.setTextColor(cText());
             t.setTextSize(30);
             t.setGravity(Gravity.CENTER);
             t.setPadding(0, dp(sub == null ? 120 : 100), 0, dp(sub == null ? 44 : 6));
@@ -4026,7 +4314,7 @@ public class MainActivity extends Activity {
             if (sub != null) {
                 TextView st = new TextView(MainActivity.this);
                 st.setText(sub);
-                st.setTextColor(0xFF9A9A9A);
+                st.setTextColor(cSub());
                 st.setTextSize(18);
                 st.setGravity(Gravity.CENTER);
                 st.setPadding(0, 0, 0, dp(40));
@@ -4039,7 +4327,7 @@ public class MainActivity extends Activity {
         void header(String text) {
             TextView h = new TextView(MainActivity.this);
             h.setText(text);
-            h.setTextColor(0xFF9A9A9A);
+            h.setTextColor(cSub());
             h.setTextSize(15);
             h.setPadding(dp(64), dp(26), 0, dp(4));
             col.addView(h);
@@ -4053,20 +4341,20 @@ public class MainActivity extends Activity {
             TextView ic = new TextView(MainActivity.this);
             ic.setText(glyph);
             ic.setTextSize(22);
-            ic.setTextColor(0xFFE6E6E6);
+            ic.setTextColor(cText());
             ic.setGravity(Gravity.CENTER_VERTICAL);
             row.addView(ic, new LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT));
             LinearLayout tx = new LinearLayout(MainActivity.this);
             tx.setOrientation(LinearLayout.VERTICAL);
             TextView tt = new TextView(MainActivity.this);
             tt.setText(title);
-            tt.setTextColor(0xFFE6E6E6);
+            tt.setTextColor(cText());
             tt.setTextSize(19);
             tx.addView(tt);
             if (sub != null) {
                 TextView ss = new TextView(MainActivity.this);
                 ss.setText(sub);
-                ss.setTextColor(0xFF9A9A9A);
+                ss.setTextColor(cSub());
                 ss.setTextSize(14);
                 tx.addView(ss);
             }
@@ -4084,22 +4372,19 @@ public class MainActivity extends Activity {
             LinearLayout row = base(glyph, title, sub);
             final android.widget.Switch s = new android.widget.Switch(MainActivity.this);
             s.setChecked(prefs.getBoolean(key, def));
-            s.setThumbTintList(new android.content.res.ColorStateList(
-                new int[][] { { android.R.attr.state_checked }, {} }, new int[] { 0xFF141414, 0xFFE0E0E0 }));
-            s.setTrackTintList(new android.content.res.ColorStateList(
-                new int[][] { { android.R.attr.state_checked }, {} }, new int[] { 0xFFBDBDBD, 0xFF3A3A3A }));
+            final TextView stv = attachSwitch(row, s);
             s.setOnCheckedChangeListener((b, on) -> {
                 prefs.edit().putBoolean(key, on).apply();
+                paintState(stv, on);
                 if (change != null) change.run();
             });
-            row.addView(s);
             row.setOnClickListener(v -> s.toggle());
         }
 
         void link(String text, final Runnable r) {
             TextView t = new TextView(MainActivity.this);
             t.setText(text);
-            t.setTextColor(0xFFE6E6E6);
+            t.setTextColor(cText());
             t.setTextSize(18);
             t.setPadding(dp(8), dp(18), dp(8), dp(18));
             t.setOnClickListener(v -> r.run());
@@ -4109,9 +4394,8 @@ public class MainActivity extends Activity {
         void show() {
             d.setContentView(sv);
             Window w = d.getWindow();
-            w.setStatusBarColor(0xFF141414);
-            w.setNavigationBarColor(0xFF141414);
             showD(d);
+            styleBars(w);
             w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         }
     }
@@ -4377,6 +4661,12 @@ public class MainActivity extends Activity {
         });
         pg.row("\u270E", "Edit Current Theme", "Fine-tune your setup", () -> showEditTheme());
         pg.row("\u25AD", "My Themes", "Your custom creations", () -> showMyThemes());
+        pg.row("\u25A3", "Backgrounds", "Photo for settings pages and app list", () -> showBackgroundSettings());
+        pg.row("\u25D1", "Settings light / dark", choiceName("ui_theme", "auto",
+            new String[] { "auto", "light", "dark" }, new String[] { "Follow phone", "Light", "Dark" }),
+            () -> showChoicePage("Settings light / dark", "ui_theme", "auto",
+                new String[] { "auto", "light", "dark" },
+                new String[] { "Follow phone", "Light", "Dark" }, () -> showThemeSettings()));
         pg.row("\u2726", "Ready-Made Themes", "Pick from handcrafted themes with just one tap", () -> showPresets());
         pg.row("\u2661", "Community Themes", "Coming soon",
             () -> Toast.makeText(this, "Coming soon", Toast.LENGTH_SHORT).show());
@@ -4520,6 +4810,9 @@ public class MainActivity extends Activity {
         pg.sw("\u26BF", "Quick Lock", "Double-tap the alphabet to lock your phone", "quick_lock", false, () -> {});
         pg.sw("\u261D", "Triple tap to lock", "3 taps on an empty home screen", "triple_lock", true, () -> {});
         pg.sw("\u21C5", "Swipe gestures", "Down = notifications, up = search", "gestures", false, () -> {});
+        pg.sw("\u21A5", "Swipe up opens search", "Turn OFF to stop the search screen opening on swipe up", "swipe_search", true, () -> {});
+        pg.row("\u2315", "Search button", "Opens: " + searchBtnLabel(),
+            () -> pickSearchButtonApp(() -> showProductivity()));
 
         pg.header("Home Screen");
         pg.row("\u25F7", "Clock", "Stacked, style, opacity, analog colours", () -> showClockTopic());
@@ -4690,7 +4983,7 @@ public class MainActivity extends Activity {
             row.addView(iv, new LinearLayout.LayoutParams(dp(40), dp(40)));
             TextView tv = new TextView(this);
             tv.setText(labelOf(r));
-            tv.setTextColor(0xFF111111);
+            tv.setTextColor(cText());
             tv.setTextSize(18);
             tv.setPadding(dp(16), 0, 0, 0);
             row.addView(tv);
@@ -4797,7 +5090,7 @@ public class MainActivity extends Activity {
         TextView blurInfo = new TextView(this);
         blurInfo.setText("Blur on this phone: " + (blurOk ? "working" : "not available")
             + " (Android " + Build.VERSION.RELEASE + ")");
-        blurInfo.setTextColor(0xFF555555);
+        blurInfo.setTextColor(cSub());
         blurInfo.setTextSize(14);
         blurInfo.setPadding(0, dp(14), 0, 0);
         box.addView(blurInfo);
@@ -4847,7 +5140,7 @@ public class MainActivity extends Activity {
         });
         TextView cityRow = new TextView(this);
         cityRow.setText("Weather city: " + prefs.getString("wcity", "Kathmandu") + "  ›");
-        cityRow.setTextColor(0xFF111111);
+        cityRow.setTextColor(cText());
         cityRow.setTextSize(18);
         cityRow.setPadding(0, dp(12), 0, dp(12));
         cityRow.setOnClickListener(new View.OnClickListener() {
@@ -4972,27 +5265,27 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(24), dp(22), dp(24), dp(24));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFFF1F1F1);
+        bg.setColor(cPanel());
         float r = dp(28);
         bg.setCornerRadii(new float[] { r, r, r, r, 0, 0, 0, 0 });
         box.setBackground(bg);
 
         TextView title = new TextView(this);
         title.setText("Rename app");
-        title.setTextColor(0xFF111111);
+        title.setTextColor(cText());
         title.setTextSize(22);
         title.setPadding(0, 0, 0, dp(14));
         box.addView(title);
 
         final EditText input = new EditText(this);
         input.setSingleLine(true);
-        input.setTextColor(0xFF111111);
+        input.setTextColor(cText());
         input.setHintTextColor(0xFF777777);
         input.setTextSize(20);
         input.setText(labelOf(info));
         input.setSelectAllOnFocus(true);
         GradientDrawable ibg = new GradientDrawable();
-        ibg.setColor(0xFFFFFFFF);
+        ibg.setColor(cCard());
         ibg.setCornerRadius(dp(14));
         ibg.setStroke(dp(1), 0xFFB0B0B0);
         input.setBackground(ibg);
@@ -5207,7 +5500,7 @@ public class MainActivity extends Activity {
         }
         TextView ht = new TextView(this);
         ht.setText(title);
-        ht.setTextColor(0xFF111111);
+        ht.setTextColor(cText());
         ht.setTextSize(24);
         header.addView(ht);
         box.addView(header);
@@ -5222,11 +5515,11 @@ public class MainActivity extends Activity {
             if (icons != null && icons[i] != 0) {
                 ImageView iv = new ImageView(this);
                 iv.setImageResource(icons[i]);
-                iv.setColorFilter(0xFF333333, PorterDuff.Mode.SRC_IN);
+                iv.setColorFilter(cText(), PorterDuff.Mode.SRC_IN);
                 row.addView(iv, new LinearLayout.LayoutParams(dp(26), dp(26)));
                 TextView tv = new TextView(this);
                 tv.setText(labels[i]);
-                tv.setTextColor(0xFF111111);
+                tv.setTextColor(cText());
                 tv.setTextSize(18);
                 tv.setPadding(dp(20), 0, 0, 0);
                 row.addView(tv);
@@ -5234,14 +5527,14 @@ public class MainActivity extends Activity {
                 row.addView(new View(this), new LinearLayout.LayoutParams(dp(26), dp(26)));
                 TextView tv = new TextView(this);
                 tv.setText(labels[i]);
-                tv.setTextColor(0xFF111111);
+                tv.setTextColor(cText());
                 tv.setTextSize(18);
                 tv.setPadding(dp(20), 0, 0, 0);
                 row.addView(tv);
             } else {
                 TextView tv = new TextView(this);
                 tv.setText(labels[i]);
-                tv.setTextColor(0xFF111111);
+                tv.setTextColor(cText());
                 tv.setTextSize(18);
                 row.addView(tv);
             }
@@ -5259,7 +5552,7 @@ public class MainActivity extends Activity {
 
         ScrollView sv = new ScrollView(this);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFFF1F1F1);
+        bg.setColor(cPanel());
         float r = dp(28);
         bg.setCornerRadii(new float[] { r, r, r, r, 0, 0, 0, 0 });
         sv.setBackground(bg);
@@ -5661,7 +5954,11 @@ public class MainActivity extends Activity {
         }
         String strength = prefs.getString("blurstr", "medium");
         int radius = "soft".equals(strength) ? 60 : ("strong".equals(strength) ? 200 : 120);
-        if (blur) {
+        Drawable photo = drawerPhoto();
+        if (photo != null) {
+            w.setBackgroundDrawable(photo);
+            if (Build.VERSION.SDK_INT >= 31) w.setBackgroundBlurRadius(0);
+        } else if (blur) {
             w.setBackgroundDrawable(glassPanel(true));
             w.setBackgroundBlurRadius(radius);
         } else {
@@ -5716,6 +6013,7 @@ public class MainActivity extends Activity {
         hideOverlay();
         searchInput.setText("");
         filterSearch("");
+        applySearchBg();
         searchOverlay.setVisibility(View.VISIBLE);
         searchInput.requestFocus();
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -5739,11 +6037,13 @@ public class MainActivity extends Activity {
         for (int i = 0; i < installedApps.size(); i++) {
             ResolveInfo info = installedApps.get(i);
             String label = labelOf(info).toLowerCase();
-            if (query.length() == 0 || label.startsWith(query)) {
+            if (query.length() == 0) {
+                break;
+            } else if (label.startsWith(query)) {
                 starts.add(info);
             } else if (label.contains(" " + query)) {
                 words.add(info);
-            } else if (label.contains(query)) {
+            } else if (query.length() >= 2 && label.contains(query)) {
                 inside.add(info);
             }
         }
