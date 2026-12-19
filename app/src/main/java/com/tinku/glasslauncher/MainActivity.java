@@ -331,6 +331,24 @@ public class MainActivity extends Activity {
         super.onStop();
     }
 
+    /** Home button pressed while Tinku is open: close every settings page / search / app list at once. */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent == null || !Intent.ACTION_MAIN.equals(intent.getAction())
+            || !intent.hasCategory(Intent.CATEGORY_HOME)) return;
+        try {
+            pg_dismissAll();
+            if (lockDlg != null) lockDlg.dismiss();
+            if (searchOverlay.getVisibility() == View.VISIBLE) hideSearch();
+            hideOverlay();
+            if (pageOpen) closePage();
+            if (dayOpen) toggleDay();
+        } catch (Throwable t) {
+            // home ma pugne mukhya kaam: error bhaye pani nirantar
+        }
+    }
+
     @Override
     protected void onResume() {
         checkLockDue();
@@ -3643,6 +3661,7 @@ public class MainActivity extends Activity {
         root.addView(sv, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         d.setContentView(root);
+        navDialogs.add(d);
         d.show();
         if (d.getWindow() != null) {
             d.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
@@ -4076,6 +4095,46 @@ public class MainActivity extends Activity {
     private static final int REQ_DRAWBG = 3233;
     private static final int REQ_SEARCHBG = 3234;
 
+    /** How much of the photo shows (0-100%). Rest is covered by a tint so text stays readable. */
+    private float bgVis(String key) {
+        return Math.max(0.05f, Math.min(1f, prefs.getFloat(key, 0.4f)));
+    }
+
+    private int scrimColor(String key, int rgb) {
+        int a = Math.round((1f - bgVis(key)) * 255f);
+        return (a << 24) | (rgb & 0xFFFFFF);
+    }
+
+    private void addVisSeek(final NPage pg, final String label, final String key, final Runnable live) {
+        final TextView t = new TextView(this);
+        t.setTextColor(cText());
+        t.setTextSize(16);
+        t.setPadding(dp(8), dp(12), 0, 0);
+        t.setText(label + ": " + Math.round(bgVis(key) * 100) + "%");
+        pg.col.addView(t);
+        android.widget.SeekBar sb = new android.widget.SeekBar(this);
+        sb.setMax(95);
+        sb.setProgress(Math.round(bgVis(key) * 100) - 5);
+        sb.setProgressTintList(android.content.res.ColorStateList.valueOf(cAccent()));
+        sb.setThumbTintList(android.content.res.ColorStateList.valueOf(cAccent()));
+        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(android.widget.SeekBar x, int p, boolean user) {
+                float v = (p + 5) / 100f;
+                t.setText(label + ": " + (p + 5) + "%");
+                if (!user) return;
+                prefs.edit().putFloat(key, v).apply();
+                if (live != null) live.run();
+            }
+            @Override
+            public void onStartTrackingTouch(android.widget.SeekBar x) {}
+            @Override
+            public void onStopTrackingTouch(android.widget.SeekBar x) {}
+        });
+        pg.col.addView(sb, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
     private boolean hasSearchPhoto() {
         String p = prefs.getString("search_bgfile", "");
         return p.length() > 0 && new java.io.File(p).exists();
@@ -4094,7 +4153,7 @@ public class MainActivity extends Activity {
             if (b != null) {
                 searchOverlay.setBackground(new android.graphics.drawable.LayerDrawable(new Drawable[] {
                     new android.graphics.drawable.BitmapDrawable(getResources(), b),
-                    new ColorDrawable(0xB0000000) }));
+                    new ColorDrawable(scrimColor("search_bgvis", 0x000000)) }));
             } else {
                 searchOverlay.setBackgroundColor(0xFF141414);
             }
@@ -4154,7 +4213,7 @@ public class MainActivity extends Activity {
             if (setBgCache != null) {
                 android.graphics.drawable.BitmapDrawable bd =
                     new android.graphics.drawable.BitmapDrawable(getResources(), setBgCache);
-                ColorDrawable tint = new ColorDrawable(isDarkUi() ? 0xA0000000 : 0xB0FFFFFF);
+                ColorDrawable tint = new ColorDrawable(scrimColor("set_bgvis", isDarkUi() ? 0x000000 : 0xFFFFFF));
                 v.setBackground(new android.graphics.drawable.LayerDrawable(new Drawable[] { bd, tint }));
                 return;
             }
@@ -4170,7 +4229,7 @@ public class MainActivity extends Activity {
         android.graphics.Bitmap b = decodeCropped(p, dm.widthPixels / 2, dm.heightPixels, true);
         if (b == null) return null;
         GradientDrawable tint = new GradientDrawable();
-        tint.setColor(0x80000000);
+        tint.setColor(scrimColor("draw_bgvis", 0x000000));
         float rr = dp(30);
         tint.setCornerRadii(new float[] { 0, 0, rr, rr, rr, rr, 0, 0 });
         return new android.graphics.drawable.LayerDrawable(new Drawable[] {
@@ -4234,16 +4293,25 @@ public class MainActivity extends Activity {
         pg.header("Settings pages");
         pg.row("\u25A3", "Choose from gallery", hasSet ? "Photo is set" : "Plain light / dark colour",
             () -> pickBgPhoto(REQ_SETBG));
-        if (hasSet) pg.row("\u2715", "Remove photo", "Back to plain colour", () -> removeBgPhoto("set_bgfile"));
+        if (hasSet) {
+            pg.row("\u2715", "Remove photo", "Back to plain colour", () -> removeBgPhoto("set_bgfile"));
+            addVisSeek(pg, "Photo visibility", "set_bgvis", () -> applySettingsBg(pg.sv));
+        }
         pg.header("App list");
         pg.row("\u25A3", "Choose from gallery", hasDraw ? "Photo is set" : "Normal glass look",
             () -> pickBgPhoto(REQ_DRAWBG));
-        if (hasDraw) pg.row("\u2715", "Remove photo", "Back to glass look", () -> removeBgPhoto("draw_bgfile"));
+        if (hasDraw) {
+            pg.row("\u2715", "Remove photo", "Back to glass look", () -> removeBgPhoto("draw_bgfile"));
+            addVisSeek(pg, "Photo visibility", "draw_bgvis", null);
+        }
         boolean hasSearch = hasSearchPhoto();
         pg.header("Search screen");
         pg.row("\u25A3", "Choose from gallery", hasSearch ? "Photo is set" : "Follows phone light / dark theme",
             () -> pickBgPhoto(REQ_SEARCHBG));
-        if (hasSearch) pg.row("\u2715", "Remove photo", "Back to light / dark theme", () -> removeBgPhoto("search_bgfile"));
+        if (hasSearch) {
+            pg.row("\u2715", "Remove photo", "Back to light / dark theme", () -> removeBgPhoto("search_bgfile"));
+            addVisSeek(pg, "Photo visibility", "search_bgvis", null);
+        }
         pg.show();
     }
 
