@@ -230,6 +230,17 @@ public class MainActivity extends Activity {
         searchInput.setOnEditorActionListener(new TextView.OnEditorActionListener() {
             @Override
             public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_SEARCH && searchApps.isEmpty()
+                        && prefs.getBoolean("smart_web", true) && v.getText().toString().trim().length() > 0) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(
+                            "https://www.google.com/search?q=" + android.net.Uri.encode(v.getText().toString().trim()))));
+                        hideSearch();
+                    } catch (Exception e) {
+                        // browser chhaina
+                    }
+                    return true;
+                }
                 if (actionId == EditorInfo.IME_ACTION_SEARCH && !searchApps.isEmpty()) {
                     ResolveInfo info = searchApps.get(0);
                     hideSearch();
@@ -331,6 +342,7 @@ public class MainActivity extends Activity {
         applyV31();
         applyMedia();
         askDefaultHome();
+        applyRotation();
         scheduleHomeNotifs();
         if (customWidget != null) customWidget.applyPos();
     }
@@ -596,7 +608,7 @@ public class MainActivity extends Activity {
         if (!dayOpen) toggleDay();
         final Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        backTo(d, this::showLayoutSettings);
+        backTo(d, this::showProductivity);
         final Runnable reopen = () -> { d.dismiss(); showDayStyle(); };
         final Runnable ap = new Runnable() {
             @Override
@@ -605,7 +617,7 @@ public class MainActivity extends Activity {
             }
         };
         LinearLayout box = sheetBox("‹  Day page (MONDAY)");
-        box.getChildAt(0).setOnClickListener(v -> { d.dismiss(); showLayoutSettings(); });
+        box.getChildAt(0).setOnClickListener(v -> { d.dismiss(); showProductivity(); });
         addSwitchRow(box, "Show notifications on day page", "home_notifs", () -> {
             if (prefs.getBoolean("home_notifs", true) && !hasNotifAccess()) {
                 startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
@@ -1252,7 +1264,9 @@ public class MainActivity extends Activity {
     private void liveArm() {
         if (liveCand == null) return;
         liveArmed = true;
-        rootFrame.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        if (prefs.getBoolean("haptic", true)) {
+            rootFrame.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        }
         // bachchha view haru lai touch cancel (click / menu nakhulos)
         long now = android.os.SystemClock.uptimeMillis();
         MotionEvent c = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, liveDownX, liveDownY, 0);
@@ -1382,6 +1396,14 @@ public class MainActivity extends Activity {
     };
 
     private void setupV37() {
+        setupBreaker();
+        setupHeadphones();
+        infoTop.setOnClickListener(v -> {
+            if (prefs.getBoolean("cal_agenda", false)) openPage(0); else clockBox.performClick();
+        });
+        infoBottom.setOnClickListener(v -> {
+            if (prefs.getBoolean("weather_tap", false)) openPage(2); else clockBox.performClick();
+        });
         if (!prefs.getBoolean("v37", false)) {
             // mathi aadha: notification + day/date/time, tala aadha: apps
             prefs.edit().putBoolean("v37", true).putBoolean("showtop", true)
@@ -2115,7 +2137,7 @@ public class MainActivity extends Activity {
         }
         sv.addView(col);
         d.setContentView(sv);
-        backTo(d, this::showThemeSettings);
+        backTo(d, this::showEditTheme);
         d.show();
     }
 
@@ -2994,6 +3016,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if ((req == REQ_BACKUP || req == REQ_RESTORE) && res == RESULT_OK && data != null && data.getData() != null) {
+            if (req == REQ_BACKUP) doBackup(data.getData()); else doRestore(data.getData());
+            return;
+        }
         if (req == REQ_HOME_ROLE) {
             // system le dialog nadekhai turuntai cancel garyo bhane (dherai patak "no" bhaye) settings kholne
             if (res != RESULT_OK && android.os.SystemClock.uptimeMillis() - roleAskT < 600L) openHomeSettings();
@@ -3046,6 +3072,7 @@ public class MainActivity extends Activity {
                 installedApps.add(info);
             }
         }
+        if (prefs.getBoolean("sort_usage", false) && ScreenTime.hasAccess(this)) sortByUsage(installedApps);
     }
 
     private void refreshAll() {
@@ -3975,27 +4002,336 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ===== Niagara jasto dark settings pages =====
+    private final class NPage {
+        final Dialog d;
+        final ScrollView sv;
+        final LinearLayout col;
+
+        NPage(String title, String sub, Runnable parent) {
+            d = new Dialog(MainActivity.this, android.R.style.Theme_DeviceDefault_NoActionBar);
+            sv = new ScrollView(MainActivity.this);
+            sv.setBackgroundColor(0xFF141414);
+            sv.setVerticalScrollBarEnabled(false);
+            col = new LinearLayout(MainActivity.this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setPadding(dp(20), 0, dp(20), dp(56));
+            TextView t = new TextView(MainActivity.this);
+            t.setText(title);
+            t.setTextColor(0xFFE6E6E6);
+            t.setTextSize(30);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, dp(sub == null ? 120 : 100), 0, dp(sub == null ? 44 : 6));
+            col.addView(t);
+            if (sub != null) {
+                TextView st = new TextView(MainActivity.this);
+                st.setText(sub);
+                st.setTextColor(0xFF9A9A9A);
+                st.setTextSize(18);
+                st.setGravity(Gravity.CENTER);
+                st.setPadding(0, 0, 0, dp(40));
+                col.addView(st);
+            }
+            sv.addView(col);
+            backTo(d, parent);
+        }
+
+        void header(String text) {
+            TextView h = new TextView(MainActivity.this);
+            h.setText(text);
+            h.setTextColor(0xFF9A9A9A);
+            h.setTextSize(15);
+            h.setPadding(dp(64), dp(26), 0, dp(4));
+            col.addView(h);
+        }
+
+        private LinearLayout base(String glyph, String title, String sub) {
+            LinearLayout row = new LinearLayout(MainActivity.this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(8), dp(14), dp(8), dp(14));
+            TextView ic = new TextView(MainActivity.this);
+            ic.setText(glyph);
+            ic.setTextSize(22);
+            ic.setTextColor(0xFFE6E6E6);
+            ic.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(ic, new LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout tx = new LinearLayout(MainActivity.this);
+            tx.setOrientation(LinearLayout.VERTICAL);
+            TextView tt = new TextView(MainActivity.this);
+            tt.setText(title);
+            tt.setTextColor(0xFFE6E6E6);
+            tt.setTextSize(19);
+            tx.addView(tt);
+            if (sub != null) {
+                TextView ss = new TextView(MainActivity.this);
+                ss.setText(sub);
+                ss.setTextColor(0xFF9A9A9A);
+                ss.setTextSize(14);
+                tx.addView(ss);
+            }
+            row.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            col.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            return row;
+        }
+
+        void row(String glyph, String title, String sub, final Runnable r) {
+            base(glyph, title, sub).setOnClickListener(v -> r.run());
+        }
+
+        void sw(String glyph, String title, String sub, final String key, boolean def, final Runnable change) {
+            LinearLayout row = base(glyph, title, sub);
+            final android.widget.Switch s = new android.widget.Switch(MainActivity.this);
+            s.setChecked(prefs.getBoolean(key, def));
+            s.setThumbTintList(new android.content.res.ColorStateList(
+                new int[][] { { android.R.attr.state_checked }, {} }, new int[] { 0xFF141414, 0xFFE0E0E0 }));
+            s.setTrackTintList(new android.content.res.ColorStateList(
+                new int[][] { { android.R.attr.state_checked }, {} }, new int[] { 0xFFBDBDBD, 0xFF3A3A3A }));
+            s.setOnCheckedChangeListener((b, on) -> {
+                prefs.edit().putBoolean(key, on).apply();
+                if (change != null) change.run();
+            });
+            row.addView(s);
+            row.setOnClickListener(v -> s.toggle());
+        }
+
+        void link(String text, final Runnable r) {
+            TextView t = new TextView(MainActivity.this);
+            t.setText(text);
+            t.setTextColor(0xFFE6E6E6);
+            t.setTextSize(18);
+            t.setPadding(dp(8), dp(18), dp(8), dp(18));
+            t.setOnClickListener(v -> r.run());
+            col.addView(t);
+        }
+
+        void show() {
+            d.setContentView(sv);
+            Window w = d.getWindow();
+            w.setStatusBarColor(0xFF141414);
+            w.setNavigationBarColor(0xFF141414);
+            showD(d);
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+    }
+
+    private String versionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "?";
+        }
+    }
+
+    private void openUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception e) {
+            Toast.makeText(this, "Browser khulena", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private static final String REPO = "https://github.com/devkumarmukhiya-ship-it/TinkuGlassLauncher";
+
     private void showSettings() {
-        final Dialog d = new Dialog(this);
-        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout box = settingsBox("Settings", d, false);
-        backTo(d, settingsParent);
-        addSettingsCard(box, "\u2B50", "Default launcher",
-            isDefaultHome() ? "Tinku is your default launcher \u2714" : "Set Tinku as default home app",
+        NPage pg = new NPage("Tinku Settings", "Version " + versionName(), settingsParent);
+        ImageView logo = new ImageView(this);
+        try {
+            logo.setImageDrawable(getPackageManager().getApplicationIcon(getPackageName()));
+        } catch (Exception e) {
+            // icon padhna sakiyena
+        }
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(dp(84), dp(84));
+        llp.gravity = Gravity.CENTER_HORIZONTAL;
+        llp.topMargin = dp(70);
+        pg.col.addView(logo, 0, llp);
+        pg.col.getChildAt(1).setPadding(0, dp(28), 0, dp(6));
+        pg.row("\u2606", "Productivity", "Stay efficient and organised", () -> showProductivity());
+        pg.row("\u270E", "Themes", "Give your home screen your personal touch", () -> showThemeSettings());
+        pg.row("\uD83C\uDF99\uFE0E", "Tinku voice assistant", "Listen for \"Tinku\", mic", () -> showVoiceSettings());
+        pg.row("?", "Help & Feedback", "Report a problem or suggest something",
+            () -> openUrl(REPO + "/issues"));
+        pg.row("\u263A", "Community", "Source code and releases", () -> openUrl(REPO));
+        pg.row("\u24D8", "About this app", "Version, features, source", () -> showAbout());
+        pg.row("\u22EF", "Advanced", "Backup, default launcher, restart", () -> showAdvanced());
+        pg.show();
+    }
+
+    private void showAdvanced() {
+        NPage pg = new NPage("Advanced", null, this::showSettings);
+        pg.row("\u24D8", "App Info", "Version " + versionName(), () -> showAbout());
+        pg.row("\u25A3", "Backup & Restore (Beta)", null, () -> showBackup());
+        pg.row("\u25A4", "Changelog", null, () -> openUrl(REPO + "/commits/main"));
+        pg.row("\u2302", "Change Default Launcher", null,
             () -> { if (isDefaultHome()) openHomeSettings(); else requestDefaultHome(); });
-        addSettingsCard(box, "\uD83C\uDFA8", "Theme", "Icons, font style, text colour",
-            () -> { showThemeSettings(); });
-        addSettingsCard(box, "\uD83C\uDFE0", "Home screen layout", "Favourites, app list glass, gestures",
-            () -> { showLayoutSettings(); });
-        addSettingsCard(box, "\uD83D\uDD52", "Date & Clock", "Clock, weather, battery",
-            () -> { showDateClockSettings(); });
-        addSettingsCard(box, "\uD83D\uDD12", "Lock screen setup", "Timer, position, date, battery",
-            () -> { showLockSettings(); });
-        addSettingsCard(box, "\uD83C\uDF99", "Tinku voice assistant", "Listen for \"Tinku\", mic",
-            () -> { showVoiceSettings(); });
-        addSettingsCard(box, "ℹ", "About this app", "Version, features, source",
-            () -> { showAbout(); });
-        showSettingsSheet(d, box);
+        pg.row("\u2327", "Uninstall launcher", null, () -> new android.app.AlertDialog.Builder(this)
+            .setTitle("Uninstall Tinku Glass Launcher?")
+            .setPositiveButton("Uninstall", (dl, w) -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + getPackageName())));
+                } catch (Exception e) {
+                    Toast.makeText(this, "Uninstall khulena", Toast.LENGTH_SHORT).show();
+                }
+            })
+            .setNegativeButton("Cancel", null).show());
+        pg.row("\u21BA", "Restart Tinku Launcher", "Have you tried turning it off and on again?",
+            () -> { pg_dismissAll(); recreate(); });
+        pg.link("Privacy Policy", () -> showText("Privacy Policy",
+            "Tinku Glass Launcher has no account, no ads and no analytics. Your settings stay on this phone.\n\n"
+            + "What the app uses, and why:\n"
+            + "- Notification access: reads notifications on the device to show them on the home screen and music card. Nothing is uploaded.\n"
+            + "- Calendar: reads upcoming events on the device for the home screen.\n"
+            + "- Microphone: only for the \"Tinku\" voice assistant, only while listening is on. Speech recognition is done by your phone's Android speech service, which may send audio to that service.\n"
+            + "- Internet: the weather city name is sent to the open-meteo.com weather service to get the forecast.\n"
+            + "- Usage access (optional): to sort apps and suggest often-used apps, on the device only.\n\n"
+            + "You can remove any permission in Privacy Settings."));
+        pg.link("Terms of Service", () -> showText("Terms of Service",
+            "Tinku Glass Launcher is provided free of charge and as is, without any warranty. "
+            + "You use it at your own risk. The author is not responsible for data loss or any damage from its use. "
+            + "Source code: " + REPO));
+        pg.link("Privacy Settings", () -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                startActivity(new Intent(Settings.ACTION_SETTINGS));
+            }
+        });
+        pg.link("Open source licences", () -> showText("Open source licences",
+            "androidx.appcompat, androidx.recyclerview and Material Components: Apache License 2.0.\n\n"
+            + "Fonts (Poppins, Lato, Ubuntu, Bebas Neue, Pacifico, Lobster and others in assets/fonts): "
+            + "SIL Open Font License, from Google Fonts."));
+        pg.show();
+    }
+
+    private void showText(String title, String msg) {
+        new android.app.AlertDialog.Builder(this).setTitle(title).setMessage(msg)
+            .setPositiveButton("OK", null).show();
+    }
+
+    // ---- Backup & Restore (settings ko JSON file) ----
+    private static final int REQ_BACKUP = 3151;
+    private static final int REQ_RESTORE = 3152;
+
+    private void showBackup() {
+        NPage pg = new NPage("Backup & Restore", null, this::showAdvanced);
+        pg.row("\u21E9", "Backup settings", "Save all settings to a file", () -> {
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/json").putExtra(Intent.EXTRA_TITLE, "tinku_backup.json");
+            startActivityForResult(i, REQ_BACKUP);
+        });
+        pg.row("\u21E7", "Restore settings", "Load settings from a backup file", () -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*");
+            startActivityForResult(i, REQ_RESTORE);
+        });
+        pg.show();
+    }
+
+    private boolean themeKey(String k) {
+        String[] fixed = { "mono", "fontscope", "tinkufont", "darktext", "home_color", "glass", "blurstr",
+            "clockstyle", "clk_alpha", "clk_nums", "clk_hands", "stacked", "favlayout", "favalign", "favpos",
+            "gridcols", "gridrows", "align" };
+        for (String f : fixed) if (f.equals(k)) return true;
+        return k.startsWith("lock_") || (k.startsWith("day_") && !k.equals("day_open"));
+    }
+
+    private org.json.JSONObject prefsJson(boolean themeOnly) {
+        org.json.JSONObject o = new org.json.JSONObject();
+        for (Map.Entry<String, ?> e : prefs.getAll().entrySet()) {
+            String k = e.getKey();
+            if (themeOnly && !themeKey(k)) continue;
+            Object v = e.getValue();
+            try {
+                org.json.JSONObject t = new org.json.JSONObject();
+                if (v instanceof Boolean) { t.put("t", "b"); t.put("v", (Boolean) v); }
+                else if (v instanceof Integer) { t.put("t", "i"); t.put("v", (Integer) v); }
+                else if (v instanceof Long) { t.put("t", "l"); t.put("v", (Long) v); }
+                else if (v instanceof Float) { t.put("t", "f"); t.put("v", (double) (Float) v); }
+                else if (v instanceof String) { t.put("t", "s"); t.put("v", (String) v); }
+                else if (v instanceof Set) {
+                    org.json.JSONArray a = new org.json.JSONArray();
+                    for (Object x : (Set<?>) v) a.put(String.valueOf(x));
+                    t.put("t", "S");
+                    t.put("v", a);
+                } else continue;
+                o.put(k, t);
+            } catch (Exception ex) {
+                // ek key chhutyo
+            }
+        }
+        return o;
+    }
+
+    private void applyJson(org.json.JSONObject o, boolean themeOnly) {
+        android.content.SharedPreferences.Editor ed = prefs.edit();
+        if (themeOnly) {
+            for (String k : new ArrayList<String>(prefs.getAll().keySet())) if (themeKey(k)) ed.remove(k);
+        } else {
+            ed.clear();
+        }
+        java.util.Iterator<String> it = o.keys();
+        while (it.hasNext()) {
+            String k = it.next();
+            try {
+                org.json.JSONObject t = o.getJSONObject(k);
+                String ty = t.getString("t");
+                if ("b".equals(ty)) ed.putBoolean(k, t.getBoolean("v"));
+                else if ("i".equals(ty)) ed.putInt(k, t.getInt("v"));
+                else if ("l".equals(ty)) ed.putLong(k, t.getLong("v"));
+                else if ("f".equals(ty)) ed.putFloat(k, (float) t.getDouble("v"));
+                else if ("s".equals(ty)) ed.putString(k, t.getString("v"));
+                else if ("S".equals(ty)) {
+                    Set<String> st = new HashSet<String>();
+                    org.json.JSONArray a = t.getJSONArray("v");
+                    for (int i = 0; i < a.length(); i++) st.add(a.getString(i));
+                    ed.putStringSet(k, st);
+                }
+            } catch (Exception ex) {
+                // kharab entry
+            }
+        }
+        ed.apply();
+    }
+
+    private void doBackup(Uri u) {
+        try {
+            java.io.OutputStream os = getContentResolver().openOutputStream(u);
+            os.write(prefsJson(false).toString().getBytes("UTF-8"));
+            os.close();
+            Toast.makeText(this, "Backup saved", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Backup failed", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void doRestore(Uri u) {
+        try {
+            java.io.InputStream in = getContentResolver().openInputStream(u);
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            in.close();
+            applyJson(new org.json.JSONObject(bo.toString("UTF-8")), false);
+            Toast.makeText(this, "Restored", Toast.LENGTH_SHORT).show();
+            pg_dismissAll();
+            recreate();
+        } catch (Exception e) {
+            Toast.makeText(this, "Restore failed: not a Tinku backup", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void pg_dismissAll() {
+        for (Dialog o : new ArrayList<Dialog>(navDialogs)) {
+            try {
+                o.dismiss();
+            } catch (Exception e) {
+                // pahile nai band
+            }
+        }
+        navDialogs.clear();
     }
 
     // ===== About this app: version ra features =====
@@ -4031,45 +4367,399 @@ public class MainActivity extends Activity {
     }
 
     private void showThemeSettings() {
-        final Dialog d = new Dialog(this);
-        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout box = settingsBox("Theme", d, true);
-        addTapRow(box, "Presets", "Monochrome, Minimal, Full", () -> { showPresets(); });
-        addSwitchRow(box, "Monochrome icons", "mono", () -> refreshAll());
-        addTapRow(box, "Font style", FontKit.label(this), () -> { showFontPicker(); });
-        addChoiceRow(box, "Apply font to", "fontscope", "clock",
-            new String[] { "clock", "home", "all" },
-            new String[] { "Clock only", "Home screen", "Whole launcher" },
-            () -> { d.dismiss(); recreate(); });
-        addSwitchRow(box, "Dark text on home (light wallpaper)", "darktext", () -> applyTextTone());
-        addTapRow(box, "Text colour", "Clock, date, weather, favourites",
-            () -> { showColorPicker("Text colour", "home_color", () -> applyTextTone(), this::showThemeSettings); });
-        showSettingsSheet(d, box);
+        NPage pg = new NPage("Themes", null, this::showSettings);
+        pg.row("\u2295", "Create Theme", "Save your current look as a new theme", () -> {
+            final android.widget.EditText in = new android.widget.EditText(this);
+            in.setHint("Theme name");
+            new android.app.AlertDialog.Builder(this).setTitle("Create Theme").setView(in)
+                .setPositiveButton("Save", (dl, w) -> saveTheme(in.getText().toString().trim()))
+                .setNegativeButton("Cancel", null).show();
+        });
+        pg.row("\u270E", "Edit Current Theme", "Fine-tune your setup", () -> showEditTheme());
+        pg.row("\u25AD", "My Themes", "Your custom creations", () -> showMyThemes());
+        pg.row("\u2726", "Ready-Made Themes", "Pick from handcrafted themes with just one tap", () -> showPresets());
+        pg.row("\u2661", "Community Themes", "Coming soon",
+            () -> Toast.makeText(this, "Coming soon", Toast.LENGTH_SHORT).show());
+        pg.show();
     }
 
-    private void showLayoutSettings() {
-        final Dialog d = new Dialog(this);
-        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout box = settingsBox("Home screen layout", d, true);
-        addTapRow(box, "Favourite layout", "Layout, position, grid, app list glass, blur",
-            () -> showFavLayoutSettings());
-        addTapRow(box, "Side button & tab", "Tab bar, side button, drawer line, line thickness",
-            () -> showSideSettings());
-        addTapRow(box, "Day page (MONDAY)", "Ghadi, din, notification: alag alag size ra colour",
-            () -> showDayStyle());
-        addTapRow(box, "Music card reset", "Music card lai default jaga ma farkaaunus (abhi drag garera rakhna milchha)", () -> {
+    private void showEditTheme() {
+        NPage pg = new NPage("Edit Current Theme", null, this::showThemeSettings);
+        pg.row("\u25D1", "Presets", "Monochrome, Minimal, Full", () -> showPresets());
+        pg.row("\u0391", "Font style", FontKit.label(this), () -> showFontPicker());
+        pg.row("\u2263", "Apply font to", choiceName("fontscope", "clock",
+            new String[] { "clock", "home", "all" }, new String[] { "Clock only", "Home screen", "Whole launcher" }),
+            () -> showChoicePage("Apply font to", "fontscope", "clock",
+                new String[] { "clock", "home", "all" },
+                new String[] { "Clock only", "Home screen", "Whole launcher" }, () -> recreate()));
+        pg.row("\u25CF", "Text colour", "Clock, date, weather, favourites",
+            () -> showColorPicker("Text colour", "home_color", () -> applyTextTone(), this::showEditTheme));
+        pg.sw("\u25CB", "Monochrome icons", "Grey outline look for app icons", "mono", false, () -> refreshAll());
+        pg.sw("\u263E", "Dark text on home", "For light wallpapers", "darktext", false, () -> applyTextTone());
+        pg.show();
+    }
+
+    private org.json.JSONArray savedThemes() {
+        try {
+            return new org.json.JSONArray(prefs.getString("my_themes", "[]"));
+        } catch (Exception e) {
+            return new org.json.JSONArray();
+        }
+    }
+
+    private void saveTheme(String name) {
+        if (name.length() == 0) name = "My theme " + (savedThemes().length() + 1);
+        try {
+            org.json.JSONArray a = savedThemes();
+            org.json.JSONObject t = new org.json.JSONObject();
+            t.put("name", name);
+            t.put("data", prefsJson(true));
+            a.put(t);
+            prefs.edit().putString("my_themes", a.toString()).apply();
+            Toast.makeText(this, "Theme saved: " + name, Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Theme save failed", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showMyThemes() {
+        NPage pg = new NPage("My Themes", null, this::showThemeSettings);
+        final org.json.JSONArray a = savedThemes();
+        if (a.length() == 0) pg.header("No saved themes yet. Use Create Theme.");
+        for (int i = 0; i < a.length(); i++) {
+            final int idx = i;
+            String nm = a.optJSONObject(i) == null ? "Theme" : a.optJSONObject(i).optString("name", "Theme");
+            pg.row("\u25D1", nm, "Tap to apply or delete", () -> new android.app.AlertDialog.Builder(this)
+                .setTitle(nm)
+                .setItems(new String[] { "Apply", "Delete" }, (dl, which) -> {
+                    try {
+                        if (which == 0) {
+                            applyJson(a.getJSONObject(idx).getJSONObject("data"), true);
+                            pg_dismissAll();
+                            recreate();
+                        } else {
+                            org.json.JSONArray n = new org.json.JSONArray();
+                            for (int k = 0; k < a.length(); k++) if (k != idx) n.put(a.get(k));
+                            prefs.edit().putString("my_themes", n.toString()).apply();
+                            showMyThemes();
+                        }
+                    } catch (Exception e) {
+                        Toast.makeText(this, "Failed", Toast.LENGTH_SHORT).show();
+                    }
+                }).show());
+        }
+        pg.show();
+    }
+
+    private void needNotifAccess(String key) {
+        if (prefs.getBoolean(key, false) && !hasNotifAccess()) {
+            startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
+        }
+    }
+
+    /** Productivity: Niagara ko Productivity jasto sabai option (+ Tinku ka afnai) */
+    private void showProductivity() {
+        NPage pg = new NPage("Productivity", null, this::showSettings);
+        pg.header("Instant Access");
+        pg.sw("\u25A4", "Home Screen Notifications", "Read and open messages right from your home screen",
+            "home_notifs", true, () -> {
+                if (prefs.getBoolean("home_notifs", true)) needNotifAccess("home_notifs");
+                positionHomeNotifs();
+            });
+        pg.row("\u2922", "Day page (MONDAY)", "Time, day, notifications: size and colour", () -> showDayStyle());
+        pg.sw("\u25A6", "Calendar Agenda", "Open your calendar agenda by tapping the date", "cal_agenda", false, () -> {});
+        pg.sw("\u25F7", "Calendar Preview", "See upcoming events on your home screen", "events", false, () -> {
+            ensureCalendarPermission();
+            refreshInfo();
+        });
+        pg.sw("\u2601", "Weather Forecast", "See the full forecast by tapping the current weather",
+            "weather_tap", false, () -> {});
+        pg.sw("\u25B7", "Media Player", "Control music and videos from your home screen", "media", false, () -> {
+            needNotifAccess("media");
+            applyMedia();
+        });
+        pg.sw("\u266B", "Music Apps", "Show music apps when connecting headphones or speakers", "music_apps", false, () -> {});
+
+        pg.header("Digital Wellbeing");
+        pg.sw("\u23F1", "Usage Breaker", "Get reminders to take breaks", "usage_breaker", false, () -> breakerChanged());
+        pg.row("\u23F2", "Break reminder every", choiceName("break_min", "30",
+            new String[] { "15", "30", "45", "60" }, new String[] { "15 minutes", "30 minutes", "45 minutes", "1 hour" }),
+            () -> showChoicePage("Break reminder every", "break_min", "30",
+                new String[] { "15", "30", "45", "60" },
+                new String[] { "15 minutes", "30 minutes", "45 minutes", "1 hour" }, () -> {
+                    breakerChanged();
+                    showProductivity();
+                }));
+        pg.row("\u2709", "Notification Summary", "Coming soon",
+            () -> Toast.makeText(this, "Coming soon", Toast.LENGTH_SHORT).show());
+
+        pg.header("App Organisation");
+        pg.row("\u2298", "Hide Apps", "Hide apps from your app list", () -> showHideApps());
+        pg.row("\u25AD", "Folders & Pop-Ups", "Group apps to keep your app list tidy", () -> { pg_dismissAll(); showFolders(); });
+        pg.sw("\u2726", "Suggest Often-Used Apps", "Directly access often-used apps from your favourites",
+            "suggest_often", false, () -> {
+                if (prefs.getBoolean("suggest_often", false) && !ScreenTime.hasAccess(this)) {
+                    ScreenTime.accessSheet(this, () -> showProductivity());
+                }
+                refreshFavorites();
+            });
+        pg.sw("\u23F2", "Sort App List by Usage", "Prioritise most-used apps for each letter", "sort_usage", false, () -> {
+            if (prefs.getBoolean("sort_usage", false) && !ScreenTime.hasAccess(this)) {
+                ScreenTime.accessSheet(this, () -> showProductivity());
+            }
+            refreshAll();
+        });
+        pg.row("\u2606", "Favourite layout", "Layout, position, grid, app list glass, blur", () -> showFavLayoutSettings());
+
+        pg.header("Smart Search");
+        pg.sw("\u2315", "Smart Search", "Apps and web in one place (contacts: coming soon)", "smart_web", true, () -> {});
+
+        pg.header("Shortcuts & Gestures");
+        pg.sw("\u24C3", "Tinku Button", "Run quick actions from your home screen", "sidebtn", false, () -> applySideBtn());
+        pg.row("\u25EB", "Side button & tab", "Tab bar, side button actions, drawer line", () -> showSideSettings());
+        pg.sw("\u26BF", "Quick Lock", "Double-tap the alphabet to lock your phone", "quick_lock", false, () -> {});
+        pg.sw("\u261D", "Triple tap to lock", "3 taps on an empty home screen", "triple_lock", true, () -> {});
+        pg.sw("\u21C5", "Swipe gestures", "Down = notifications, up = search", "gestures", false, () -> {});
+
+        pg.header("Home Screen");
+        pg.row("\u25F7", "Clock", "Stacked, style, opacity, analog colours", () -> showClockTopic());
+        pg.sw("\u2600\uFE0E", "Show weather under the date", null, "weather", false, () -> {
+            refreshInfo();
+            refreshWeather(false);
+        });
+        pg.row("\u2601", "Weather settings", "City, temperature unit", () -> showWeatherTopic());
+        pg.row("\u21BA", "Music card reset", "Music card lai default jaga ma farkaaunus", () -> {
             prefs.edit().remove("media_tx").remove("media_ty").remove("media_w").remove("media_h").apply();
             applyMediaPos();
-            showLayoutSettings();
+            Toast.makeText(this, "Music card reset", Toast.LENGTH_SHORT).show();
         });
-        addSwitchRow(box, "Swipe gestures (down = notifications, up = search)", "gestures", () -> {});
-        showSettingsSheet(d, box);
+
+        pg.header("Lock Screen");
+        pg.sw("\uD83D\uDD12\uFE0E", "Lock screen", "Show Tinku lock screen", "lockscreen", true, () -> {});
+        pg.row("\u2699\uFE0E", "Lock screen setup", "Timer, clock, battery, date, colours", () -> showLockSettings());
+
+        pg.header("Advanced");
+        pg.row("\u229E", "Add Custom Widget", null, () -> { pg_dismissAll(); showCustomWidgetMenu(); });
+        pg.row("\u2195", "Move Widget", null, () -> { pg_dismissAll(); startDrag(clockBox, "cx", "cy"); });
+        pg.sw("\u25AE", "Show Battery Percentage", null, "showbat", false, () -> refreshInfo());
+        pg.sw("\u27F3", "Allow Home Screen Rotation", "When device is rotated", "rotate", true, () -> applyRotation());
+        pg.sw("\u3030", "Allow Haptic Feedback", "Follow system", "haptic", true, () -> {});
+        pg.show();
+    }
+
+    private void showHideApps() {
+        final List<ResolveInfo> apps = new ArrayList<ResolveInfo>(allApps);
+        final Set<String> hidden = getHidden();
+        String[] names = new String[apps.size()];
+        boolean[] on = new boolean[apps.size()];
+        for (int i = 0; i < names.length; i++) {
+            names[i] = labelOf(apps.get(i));
+            on[i] = hidden.contains(apps.get(i).activityInfo.packageName);
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Hide apps (tick to hide)")
+            .setMultiChoiceItems(names, on, (dl, i, checked) -> {
+                String pkg = apps.get(i).activityInfo.packageName;
+                if (checked) hidden.add(pkg); else hidden.remove(pkg);
+            })
+            .setPositiveButton("Done", (dl, w) -> {
+                saveHidden(hidden);
+                refreshAll();
+            })
+            .setNegativeButton("Cancel", null).show();
+    }
+
+    private void applyRotation() {
+        setRequestedOrientation(prefs.getBoolean("rotate", true)
+            ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+    }
+
+    // ---- Usage Breaker: screen on rahanda tokiyeko samaya pachi yaad dilaune ----
+    private final Handler breakH = new Handler(Looper.getMainLooper());
+    private BroadcastReceiver breakRx;
+    private boolean screenOn = true;
+    private final Runnable breakRun = new Runnable() {
+        @Override
+        public void run() {
+            if (!screenOn || !prefs.getBoolean("usage_breaker", false)) return;
+            try {
+                android.app.NotificationManager nm =
+                    (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (Build.VERSION.SDK_INT >= 26) {
+                    nm.createNotificationChannel(new android.app.NotificationChannel("tinku_break",
+                        "Break reminders", android.app.NotificationManager.IMPORTANCE_DEFAULT));
+                }
+                android.app.Notification.Builder nb = Build.VERSION.SDK_INT >= 26
+                    ? new android.app.Notification.Builder(MainActivity.this, "tinku_break")
+                    : new android.app.Notification.Builder(MainActivity.this);
+                nb.setSmallIcon(getApplicationInfo().icon).setContentTitle("Time for a break")
+                    .setContentText("You have been on your phone for a while. Rest your eyes.")
+                    .setAutoCancel(true);
+                nm.notify(7311, nb.build());
+            } catch (Exception e) {
+                // notification dekhaun sakiena
+            }
+            scheduleBreak();
+        }
+    };
+
+    private long breakMs() {
+        try {
+            return Long.parseLong(prefs.getString("break_min", "30")) * 60000L;
+        } catch (Exception e) {
+            return 30 * 60000L;
+        }
+    }
+
+    private void scheduleBreak() {
+        breakH.removeCallbacks(breakRun);
+        if (screenOn && prefs.getBoolean("usage_breaker", false)) breakH.postDelayed(breakRun, breakMs());
+    }
+
+    private void breakerChanged() {
+        if (prefs.getBoolean("usage_breaker", false) && Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, 3161);
+        }
+        scheduleBreak();
+    }
+
+    private void setupBreaker() {
+        breakRx = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent i) {
+                screenOn = Intent.ACTION_SCREEN_ON.equals(i.getAction());
+                if (screenOn) scheduleBreak(); else breakH.removeCallbacks(breakRun);
+            }
+        };
+        IntentFilter f = new IntentFilter();
+        f.addAction(Intent.ACTION_SCREEN_ON);
+        f.addAction(Intent.ACTION_SCREEN_OFF);
+        registerReceiver(breakRx, f);
+        scheduleBreak();
+    }
+
+    // ---- Music Apps: headphone / speaker lagda ----
+    private android.media.AudioDeviceCallback audioCb;
+    private long audioArmAt = 0L;
+
+    private void setupHeadphones() {
+        final android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        audioArmAt = android.os.SystemClock.uptimeMillis() + 2500L; // suru ko pahile bata lagayeko ignore
+        audioCb = new android.media.AudioDeviceCallback() {
+            @Override
+            public void onAudioDevicesAdded(android.media.AudioDeviceInfo[] added) {
+                if (android.os.SystemClock.uptimeMillis() < audioArmAt) return;
+                if (!prefs.getBoolean("music_apps", false) || !tinkuResumed) return;
+                for (android.media.AudioDeviceInfo d : added) {
+                    int t = d.getType();
+                    if (t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                            || t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET
+                            || t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                            || t == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) {
+                        showMusicAppsPopup();
+                        return;
+                    }
+                }
+            }
+        };
+        am.registerAudioDeviceCallback(audioCb, new Handler(Looper.getMainLooper()));
+    }
+
+    private void showMusicAppsPopup() {
+        final List<ResolveInfo> music = new ArrayList<ResolveInfo>();
+        for (ResolveInfo r : installedApps) {
+            if (Build.VERSION.SDK_INT >= 26
+                    && r.activityInfo.applicationInfo.category == android.content.pm.ApplicationInfo.CATEGORY_AUDIO
+                    && music.size() < 6) {
+                music.add(r);
+            }
+        }
+        if (music.isEmpty()) return;
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = sheetBox("Headphones connected");
+        for (final ResolveInfo r : music) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(10), 0, dp(10));
+            ImageView iv = new ImageView(this);
+            iv.setImageDrawable(AppAdapter.iconOf(this, r));
+            row.addView(iv, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            TextView tv = new TextView(this);
+            tv.setText(labelOf(r));
+            tv.setTextColor(0xFF111111);
+            tv.setTextSize(18);
+            tv.setPadding(dp(16), 0, 0, 0);
+            row.addView(tv);
+            row.setOnClickListener(v -> {
+                d.dismiss();
+                launchApp(r);
+            });
+            box.addView(row);
+        }
+        showBottom(d, box);
+    }
+
+    // ---- Suggest Often-Used + Sort by usage ----
+    private List<ResolveInfo> oftenApps() {
+        List<ResolveInfo> out = new ArrayList<ResolveInfo>();
+        if (!prefs.getBoolean("suggest_often", false) || !ScreenTime.hasAccess(this)) return out;
+        Map<String, Long> m = ScreenTime.weekTotals(this);
+        if (m == null) return out;
+        Set<String> favs = getFavorites();
+        List<Map.Entry<String, Long>> es = new ArrayList<Map.Entry<String, Long>>(m.entrySet());
+        Collections.sort(es, new Comparator<Map.Entry<String, Long>>() {
+            @Override
+            public int compare(Map.Entry<String, Long> a, Map.Entry<String, Long> b) {
+                return Long.compare(b.getValue(), a.getValue());
+            }
+        });
+        for (Map.Entry<String, Long> e : es) {
+            if (out.size() >= 3) break;
+            String pkg = e.getKey();
+            if (favs.contains(pkg) || getPackageName().equals(pkg)) continue;
+            for (ResolveInfo r : installedApps) {
+                if (r.activityInfo.packageName.equals(pkg)) {
+                    out.add(r);
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+    private void sortByUsage(List<ResolveInfo> apps) {
+        final Map<String, Long> m = ScreenTime.weekTotals(this);
+        if (m == null || m.isEmpty()) return;
+        List<ResolveInfo> out = new ArrayList<ResolveInfo>();
+        int i = 0;
+        while (i < apps.size()) {
+            String key = keyOf(apps.get(i));
+            int j = i;
+            while (j < apps.size() && keyOf(apps.get(j)).equals(key)) j++;
+            List<ResolveInfo> grp = new ArrayList<ResolveInfo>(apps.subList(i, j));
+            Collections.sort(grp, new Comparator<ResolveInfo>() {
+                @Override
+                public int compare(ResolveInfo a, ResolveInfo b) {
+                    Long ua = m.get(a.activityInfo.packageName);
+                    Long ub = m.get(b.activityInfo.packageName);
+                    return Long.compare(ub == null ? 0L : ub, ua == null ? 0L : ua);
+                }
+            });
+            out.addAll(grp);
+            i = j;
+        }
+        apps.clear();
+        apps.addAll(out);
     }
 
     private void showFavLayoutSettings() {
         final Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout box = settingsBoxTo("Favourite layout", d, this::showLayoutSettings);
+        LinearLayout box = settingsBoxTo("Favourite layout", d, this::showProductivity);
         addChoiceRow(box, "Favourites layout", "favlayout", "free",
             new String[] { "free", "vertical", "grid" },
             new String[] { "Free", "Vertical line", "Grid" },
@@ -4117,7 +4807,7 @@ public class MainActivity extends Activity {
     private void showSideSettings() {
         final Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout box = settingsBoxTo("Side button & tab", d, this::showLayoutSettings);
+        LinearLayout box = settingsBoxTo("Side button & tab", d, this::showProductivity);
         addSwitchRow(box, "Bottom tab bar (Home, Calendar, Music, Weather)", "navbar", () -> applyTabBar());
         addSwitchRow(box, "Side button (right side ma tap = menu)", "sidebtn", () -> applySideBtn());
         addSwitchRow(box, "Drawer ma line (app ko beech)", "drawer_lines", () -> {});
@@ -4133,20 +4823,10 @@ public class MainActivity extends Activity {
         showSettingsSheet(d, box);
     }
 
-    private void showDateClockSettings() {
-        final Dialog d = new Dialog(this);
-        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout box = settingsBox("Date & Clock", d, true);
-        addTapRow(box, "Clock", "Stacked, style, opacity, analog colours", () -> showClockTopic());
-        addTapRow(box, "Weather", "Show under date, city, unit", () -> showWeatherTopic());
-        addSwitchRow(box, "Show battery % under the date", "showbat", () -> refreshInfo());
-        showSettingsSheet(d, box);
-    }
-
     private void showClockTopic() {
         final Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout box = settingsBoxTo("Clock", d, this::showDateClockSettings);
+        LinearLayout box = settingsBoxTo("Clock", d, this::showProductivity);
         addSwitchRow(box, "Stacked clock (hour over minute)", "stacked", () -> applyClockStyle());
         addTapRow(box, "Clock style", "Digital and analog styles", () -> { showClockStyles(this::showClockTopic); });
         addSeekRow(box, "Clock opacity", "clk_alpha", 0.15f, 1f, 1f, null);
@@ -4160,7 +4840,7 @@ public class MainActivity extends Activity {
     private void showWeatherTopic() {
         final Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout box = settingsBoxTo("Weather", d, this::showDateClockSettings);
+        LinearLayout box = settingsBoxTo("Weather", d, this::showProductivity);
         addSwitchRow(box, "Show weather under the date", "weather", () -> {
             refreshInfo();
             refreshWeather(false);
@@ -4408,6 +5088,10 @@ public class MainActivity extends Activity {
         Set<String> favs = getFavorites();
         boolean left = isFavLeft();
         List<ResolveInfo> favOrdered = orderedFavApps();
+        for (ResolveInfo o : oftenApps()) {
+            favs.add(o.activityInfo.packageName);
+            favOrdered.add(o);
+        }
         for (int i = 0; i < favOrdered.size(); i++) {
             final ResolveInfo info = favOrdered.get(i);
             final String pkg = info.activityInfo.packageName;
@@ -4839,6 +5523,10 @@ public class MainActivity extends Activity {
      * dekhinchhan, thichdai alik bahir niskinchhan, finger left tira tanda pura screen ma
      * finger sanga janchhan. Chhadepachhi pharkera aafai lukchhan.
      */
+    private long qlDownT = 0L;
+    private long qlLastT = 0L;
+    private float qlDownY = 0f;
+
     private void setupAlphabetTouch() {
         alphaOverlay = new AlphaOverlay(this);
         alphabetBar.setAlpha(0f);
@@ -4846,6 +5534,22 @@ public class MainActivity extends Activity {
             @Override
             public boolean onTouch(View v, MotionEvent event) {
                 int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    qlDownT = event.getEventTime();
+                    qlDownY = event.getRawY();
+                }
+                if (action == MotionEvent.ACTION_UP && prefs.getBoolean("quick_lock", false)
+                        && event.getEventTime() - qlDownT < 250L && Math.abs(event.getRawY() - qlDownY) < dp(12)) {
+                    long now = event.getEventTime();
+                    if (now - qlLastT < 450L) {
+                        qlLastT = 0L;
+                        alphaActive = false;
+                        alphaOverlay.end();
+                        showLockNow();
+                        return true;
+                    }
+                    qlLastT = now;
+                }
                 if (action == MotionEvent.ACTION_DOWN) {
                     int[] loc = new int[2];
                     v.getLocationOnScreen(loc);
@@ -4984,6 +5688,18 @@ public class MainActivity extends Activity {
         stopMediaTick();
         MediaNotifService.hook = null;
         MediaNotifService.homeHook = null;
+        breakH.removeCallbacks(breakRun);
+        try {
+            if (breakRx != null) unregisterReceiver(breakRx);
+        } catch (Exception e) {
+            // pahile nai gayo
+        }
+        try {
+            if (audioCb != null) ((android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE))
+                .unregisterAudioDeviceCallback(audioCb);
+        } catch (Exception e) {
+            // pahile nai gayo
+        }
         tinkuPause();
         tinkuSpeakShutdown();
         unregisterV7();
@@ -6599,7 +7315,7 @@ public class MainActivity extends Activity {
             d.dismiss();
             applyPreset("chris");
         });
-        backTo(d, this::showThemeSettings);
+        backTo(d, this::showEditTheme);
         showBottom(d, box);
     }
 
