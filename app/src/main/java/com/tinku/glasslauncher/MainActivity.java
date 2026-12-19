@@ -14,7 +14,10 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
 import android.graphics.Typeface;
@@ -603,6 +606,12 @@ public class MainActivity extends Activity {
         };
         LinearLayout box = sheetBox("‹  Day page (MONDAY)");
         box.getChildAt(0).setOnClickListener(v -> { d.dismiss(); showLayoutSettings(); });
+        addSwitchRow(box, "Show notifications on day page", "home_notifs", () -> {
+            if (prefs.getBoolean("home_notifs", true) && !hasNotifAccess()) {
+                startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
+            }
+            positionHomeNotifs();
+        });
         addLockHeader(box, "Ghadi (ghanta : minute : second)");
         addSeekRow(box, "Ghadi: size", "day_time_scale", 0.5f, 2.5f, 1f, ap);
         addDayColorRow(box, "Ghadi: colour", "day_time_color", reopen);
@@ -1780,35 +1789,24 @@ public class MainActivity extends Activity {
                 if (prefs.getBoolean("weather", false)) refreshWeather(true);
                 refreshInfoV12();
             }), rowLp());
+        box.addView(widgetRow("\u229E", "Add Custom Widget",
+            customWidget != null && customWidget.has() ? "Change, move or remove" : "Pick any widget from your phone",
+            true, null, () -> { d.dismiss(); showCustomWidgetMenu(); }, null), rowLp());
         box.addView(widgetRow("\u2195", "Move Widget", null, true, null,
             () -> { d.dismiss(); startDrag(clockBox, "cx", "cy"); }, null), rowLp());
-        box.addView(widgetRow("\u2922", "Day page size", "THURSDAY page: sano / thulo", true, null,
-            () -> { d.dismiss(); showDaySize(); }, null), rowLp());
-        box.addView(widgetRow("\u25F7", "Day page style", "Ghadi, din, notification: size ra colour", true, null,
-            () -> { d.dismiss(); showDayStyle(); }, null), rowLp());
+        box.addView(widgetRow("\u25B7", "Show Media Player", "While playing music", true, "media",
+            () -> { if (!hasNotifAccess()) startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); },
+            () -> applyMedia()), rowLp());
         box.addView(widgetRow("\u25AE", "Show Battery Percentage", null, true, "showbat",
             null, () -> refreshInfoV12()), rowLp());
-        box.addView(widgetRow("\u25A4", "Show Notifications", "Top half of the home screen", true, "home_notifs",
-            () -> { if (!hasNotifAccess()) startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); },
-            () -> positionHomeNotifs()), rowLp());
 
         View gap = new View(this);
         box.addView(gap, new LinearLayout.LayoutParams(1, dp(12)));
 
         box.addView(widgetRow("\u2606", "Edit favourites", null, true, null,
             () -> { showFavMenu(); }, null), rowLp());
-        box.addView(widgetRow("\u2699\uFE0E", "Tinku settings", "Lock screen, voice, glass and more", true, null,
+        box.addView(widgetRow("\u2699\uFE0E", "Tinku settings", null, true, null,
             () -> { showSettingsFrom(this::showWidgetSheet); }, null), rowLp());
-
-        View gap2 = new View(this);
-        box.addView(gap2, new LinearLayout.LayoutParams(1, dp(12)));
-
-        box.addView(widgetRow("\u229E", "Add Custom Widget",
-            customWidget != null && customWidget.has() ? "Change, move or remove" : "Pick any widget from your phone",
-            true, null, () -> { d.dismiss(); showCustomWidgetMenu(); }, null), rowLp());
-        box.addView(widgetRow("\u25B7", "Show Media Widget", "Music play/pause (notification access chahincha)", true, "media",
-            () -> { if (!hasNotifAccess()) startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); },
-            () -> applyMedia()), rowLp());
 
         final int screenH = getResources().getDisplayMetrics().heightPixels;
         final int fullH = (int) (screenH * 0.92f);
@@ -2996,6 +2994,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_HOME_ROLE) {
+            // system le dialog nadekhai turuntai cancel garyo bhane (dherai patak "no" bhaye) settings kholne
+            if (res != RESULT_OK && android.os.SystemClock.uptimeMillis() - roleAskT < 600L) openHomeSettings();
+            return;
+        }
         if (customWidget != null && customWidget.handleResult(req, res)) return;
         if (req != REQ_LOCKBG || res != RESULT_OK || data == null || data.getData() == null) return;
         try {
@@ -3740,18 +3743,228 @@ public class MainActivity extends Activity {
 
     private static boolean askedDefault;
 
-    /** App kholda ek patak sodhne: default launcher rakhne ki nai */
+    /** App kholda: default launcher chhaina bhane "Switch to Tinku" sheet dekhaune */
     private void askDefaultHome() {
         if (askedDefault || isDefaultHome() || prefs.getBoolean("no_ask_default", false)) return;
         askedDefault = true;
-        new android.app.AlertDialog.Builder(this)
-            .setTitle("Default launcher")
-            .setMessage("Tinku Glass Launcher \u0932\u093e\u0908 default \u0930\u093e\u0916\u094d\u0928\u0947?")
-            .setPositiveButton("\u0930\u093e\u0916\u094d\u0928\u0947", (dl, w) -> openHomeSettings())
-            .setNegativeButton("\u0905\u0939\u093f\u0932\u0947 \u0928\u093e\u0908", null)
-            .setNeutralButton("\u092b\u0947\u0930\u093f \u0928\u0938\u094b\u0927\u094d\u0928\u0941",
-                (dl, w) -> prefs.edit().putBoolean("no_ask_default", true).apply())
-            .show();
+        showSwitchSheet();
+    }
+
+    /** Phone ko 2 wota chitra: purano home -> Tinku ko list jasto home */
+    private final class SwitchArt extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        SwitchArt(Context c) {
+            super(c);
+        }
+
+        private void phone(Canvas c, float l, float t, float r, float b) {
+            RectF rf = new RectF(l, t, r, b);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFF0F0F0F);
+            c.drawRoundRect(rf, dp(16), dp(16), p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp(3));
+            p.setColor(0xFF343434);
+            c.drawRoundRect(rf, dp(16), dp(16), p);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFF000000);
+            c.drawCircle((l + r) / 2f, t + dp(10), dp(4), p);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth();
+            float h = getHeight();
+            float pw = Math.min(dp(130), w * 0.27f);
+            float ph = h - dp(8);
+            float lx = w / 2f - dp(90) - pw;
+            float rx = w / 2f + dp(90);
+            phone(c, lx, dp(4), lx + pw, dp(4) + ph);
+            phone(c, rx, dp(4), rx + pw, dp(4) + ph);
+            // purano home: icon ko grid
+            p.setStyle(Paint.Style.FILL);
+            float cell = (pw - dp(24)) / 4f;
+            for (int r = 0; r < 4; r++) {
+                for (int k = 0; k < 4; k++) {
+                    if (r == 2 && k == 3) continue;
+                    p.setColor((r + k) % 3 == 0 ? 0xFF9A9A9A : 0xFF5E5E5E);
+                    float x = lx + dp(12) + k * cell + dp(2);
+                    float y = dp(30) + r * (cell + dp(5));
+                    c.drawRoundRect(new RectF(x, y, x + cell - dp(4), y + cell - dp(4)), dp(4), dp(4), p);
+                }
+            }
+            p.setColor(0xFF9A9A9A);
+            c.drawRoundRect(new RectF(lx + dp(12), ph - dp(18), lx + pw - dp(12), ph - dp(4)), dp(8), dp(8), p);
+            // Tinku: ghadi + list
+            p.setColor(0xFFBDBDBD);
+            p.setTextSize(dp(15));
+            c.drawText("10:25", rx + dp(10), dp(48), p);
+            for (int i = 0; i < 6; i++) {
+                float y = dp(62) + i * dp(17);
+                p.setColor(0xFF6A6A6A);
+                c.drawRoundRect(new RectF(rx + dp(10), y, rx + dp(22), y + dp(12)), dp(3), dp(3), p);
+                p.setColor(0xFFBDBDBD);
+                c.drawRoundRect(new RectF(rx + dp(28), y + dp(4), rx + dp(28) + dp(18 + (i % 3) * 8), y + dp(7)),
+                    dp(2), dp(2), p);
+            }
+            // teer
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp(2));
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setColor(0xFFDADADA);
+            float ax = lx + pw + dp(24);
+            float bx = rx - dp(24);
+            android.graphics.Path path = new android.graphics.Path();
+            path.moveTo(ax, h * 0.42f);
+            path.quadTo((ax + bx) / 2f, h * 0.18f, bx, h * 0.36f);
+            c.drawPath(path, p);
+            c.drawLine(bx, h * 0.36f, bx - dp(10), h * 0.28f, p);
+            c.drawLine(bx, h * 0.36f, bx - dp(12), h * 0.42f, p);
+        }
+    }
+
+    private View switchCard(String glyph, String title, String sub) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(14), dp(16), dp(14));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF2B2B2B);
+        bg.setCornerRadius(dp(16));
+        row.setBackground(bg);
+        TextView ic = new TextView(this);
+        ic.setText(glyph);
+        ic.setTextSize(22);
+        ic.setTextColor(0xFF1A1A1A);
+        ic.setGravity(Gravity.CENTER);
+        GradientDrawable cb = new GradientDrawable();
+        cb.setShape(GradientDrawable.OVAL);
+        cb.setColor(0xFFC4C4C4);
+        ic.setBackground(cb);
+        row.addView(ic, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(16), 0, 0, 0);
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextColor(0xFFFFFFFF);
+        t.setTextSize(18);
+        col.addView(t);
+        TextView s2 = new TextView(this);
+        s2.setText(sub);
+        s2.setTextColor(0xFFB5B5B5);
+        s2.setTextSize(15);
+        col.addView(s2);
+        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return row;
+    }
+
+    private void showSwitchSheet() {
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(30), dp(24), dp(24));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF141414);
+        float r = dp(32);
+        bg.setCornerRadii(new float[] { r, r, r, r, 0, 0, 0, 0 });
+        box.setBackground(bg);
+
+        TextView t = new TextView(this);
+        t.setText("Switch to Tinku Glass Launcher");
+        t.setTextColor(0xFFFFFFFF);
+        t.setTextSize(24);
+        t.setPadding(0, 0, 0, dp(14));
+        box.addView(t);
+        box.addView(new SwitchArt(this), new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(190)));
+
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cl.topMargin = dp(14);
+        box.addView(switchCard("\u2302", "What Happens When You Switch?",
+            "Tinku Glass Launcher becomes your new home screen, so you can try it out"), cl);
+        LinearLayout.LayoutParams cl2 = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cl2.topMargin = dp(6);
+        box.addView(switchCard("\u21BA", "Switch Back Easily",
+            "You can switch back to your old home screen any time in settings"), cl2);
+
+        TextView go = new TextView(this);
+        go.setText("Continue");
+        go.setTextColor(0xFFFFFFFF);
+        go.setTextSize(20);
+        go.setTypeface(Typeface.DEFAULT_BOLD);
+        go.setGravity(Gravity.CENTER);
+        GradientDrawable gb = new GradientDrawable();
+        gb.setColor(0xFF2B2B2B);
+        gb.setStroke(dp(3), 0xFFC4C4C4);
+        gb.setCornerRadius(dp(40));
+        go.setBackground(gb);
+        go.setOnClickListener(v -> {
+            d.dismiss();
+            requestDefaultHome();
+        });
+        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(66));
+        gl.topMargin = dp(26);
+        gl.leftMargin = dp(8);
+        gl.rightMargin = dp(8);
+        box.addView(go, gl);
+
+        LinearLayout links = new LinearLayout(this);
+        links.setOrientation(LinearLayout.HORIZONTAL);
+        links.setGravity(Gravity.CENTER);
+        TextView later = new TextView(this);
+        later.setText("Not now");
+        later.setTextColor(0xFF9A9A9A);
+        later.setTextSize(15);
+        later.setPadding(dp(18), dp(14), dp(18), dp(4));
+        later.setOnClickListener(v -> d.dismiss());
+        links.addView(later);
+        TextView never = new TextView(this);
+        never.setText("Don't ask again");
+        never.setTextColor(0xFF9A9A9A);
+        never.setTextSize(15);
+        never.setPadding(dp(18), dp(14), dp(18), dp(4));
+        never.setOnClickListener(v -> {
+            prefs.edit().putBoolean("no_ask_default", true).apply();
+            d.dismiss();
+        });
+        links.addView(never);
+        box.addView(links);
+
+        d.setContentView(box);
+        Window w = d.getWindow();
+        w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        w.setGravity(Gravity.BOTTOM);
+        showD(d);
+    }
+
+    private static final int REQ_HOME_ROLE = 3141;
+    private long roleAskT = 0L;
+
+    /** System ko "Set Tinku as your default home app?" dialog seedhai kholne (Set as default thichda nai set hunchha) */
+    private void requestDefaultHome() {
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                android.app.role.RoleManager rm =
+                    (android.app.role.RoleManager) getSystemService(Context.ROLE_SERVICE);
+                if (rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME)) {
+                    if (rm.isRoleHeld(android.app.role.RoleManager.ROLE_HOME)) return;
+                    roleAskT = android.os.SystemClock.uptimeMillis();
+                    startActivityForResult(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_HOME),
+                        REQ_HOME_ROLE);
+                    return;
+                }
+            } catch (Exception e) {
+                // role dialog khulena: settings ma jane
+            }
+        }
+        openHomeSettings();
     }
 
     private void openHomeSettings() {
@@ -3769,7 +3982,7 @@ public class MainActivity extends Activity {
         backTo(d, settingsParent);
         addSettingsCard(box, "\u2B50", "Default launcher",
             isDefaultHome() ? "Tinku is your default launcher \u2714" : "Set Tinku as default home app",
-            () -> { openHomeSettings(); });
+            () -> { if (isDefaultHome()) openHomeSettings(); else requestDefaultHome(); });
         addSettingsCard(box, "\uD83C\uDFA8", "Theme", "Icons, font style, text colour",
             () -> { showThemeSettings(); });
         addSettingsCard(box, "\uD83C\uDFE0", "Home screen layout", "Favourites, app list glass, gestures",
