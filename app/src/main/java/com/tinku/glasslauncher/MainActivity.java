@@ -6005,13 +6005,20 @@ public class MainActivity extends Activity {
                     alphaCenterX = loc[0] + v.getWidth() / 2f - v.getTranslationX();
                     alphaDownRawY = event.getRawY();
                     if (edgeActive && !keys.isEmpty()) {
-                        // Edge slide: letters appear right where the finger touched, and change as soon as it slides.
+                        // Edge slide: inside the alphabet column's own height -> the letter at that height.
+                        // Above it -> start from the first letter (A); below it -> from the last.
+                        // Letters then change as soon as the finger slides, up or down.
                         int nk = keys.size();
-                        float frac = event.getRawY() / (float) getResources().getDisplayMetrics().heightPixels;
-                        int k0 = Math.max(0, Math.min(nk - 1, Math.round(frac * (nk - 1))));
-                        alphaOrigTop = event.getRawY() - v.getPaddingTop() - (k0 + 0.5f) * dp(ROW_DP);
-                        edgePos = k0;
-                        edgeLastY = event.getRawY();
+                        float step = dp(ROW_DP);
+                        float topEff = alphaOrigTop + v.getPaddingTop();
+                        float ry = event.getRawY();
+                        float pos;
+                        if (ry < topEff) pos = 0f;
+                        else if (ry > topEff + nk * step) pos = nk - 1f;
+                        else pos = Math.max(0f, Math.min(nk - 1f, (ry - topEff) / step - 0.5f));
+                        edgePos = pos;
+                        edgeLastY = ry;
+                        alphaOrigTop = ry - v.getPaddingTop() - (pos + 0.5f) * step;
                     }
                     alphaActive = true;
                 }
