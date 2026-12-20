@@ -5981,6 +5981,13 @@ public class MainActivity extends Activity {
                     alphaOrigTop = loc[1] - v.getTranslationY();
                     alphaCenterX = loc[0] + v.getWidth() / 2f - v.getTranslationX();
                     alphaDownRawY = event.getRawY();
+                    if (edgeActive && !keys.isEmpty()) {
+                        // Edge slide: letters appear right where the finger touched, and change as soon as it slides.
+                        int nk = keys.size();
+                        float frac = event.getRawY() / (float) getResources().getDisplayMetrics().heightPixels;
+                        int k0 = Math.max(0, Math.min(nk - 1, Math.round(frac * (nk - 1))));
+                        alphaOrigTop = event.getRawY() - v.getPaddingTop() - (k0 + 0.5f) * dp(ROW_DP);
+                    }
                     alphaActive = true;
                 }
                 if (!alphaActive) return true;
