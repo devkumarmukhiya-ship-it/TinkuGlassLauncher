@@ -3302,6 +3302,7 @@ public class MainActivity extends Activity {
         }
         if (tripleTap(e)) return true;
         if (liveHandleTouch(e)) return true;
+        if (edgeHandle(e)) return true;
         if (gestures != null) gestures.onTouchEvent(e);
         return super.dispatchTouchEvent(e);
     }
@@ -4881,6 +4882,13 @@ public class MainActivity extends Activity {
         pg.sw("\u21A5", "Swipe up opens search", "Turn OFF to stop the search screen opening on swipe up", "swipe_search", true, () -> {});
         pg.row("\u2315", "Search button", "Opens: " + searchBtnLabel(),
             () -> pickSearchButtonApp(() -> showProductivity()));
+        pg.sw("\u21E4", "Left edge opens app list", "Slide on the left edge strip", "edge_left", true, () -> {});
+        pg.sw("\u21E5", "Right edge opens app list", "Slide on the right edge strip", "edge_right", true, () -> {});
+        pg.row("\u2194", "Edge strip width",
+            choiceName("edge_w", "12", new String[] { "8", "12", "18" }, new String[] { "Narrow", "Normal", "Wide" }),
+            () -> showChoicePage("Edge strip width", "edge_w", "12",
+                new String[] { "8", "12", "18" }, new String[] { "Narrow", "Normal", "Wide" },
+                () -> showProductivity()));
 
         pg.header("Home Screen");
         pg.row("\u25F7", "Clock", "Stacked, style, opacity, analog colours", () -> showClockTopic());
@@ -5884,6 +5892,62 @@ public class MainActivity extends Activity {
      * dekhinchhan, thichdai alik bahir niskinchhan, finger left tira tanda pura screen ma
      * finger sanga janchhan. Chhadepachhi pharkera aafai lukchhan.
      */
+    // ---- left / right edge: slide on the edge strip opens the app list (like the alphabet bar) ----
+    private boolean edgeCand = false;
+    private boolean edgeActive = false;
+    private float edgeDownX;
+    private float edgeDownY;
+
+    private boolean edgeEligible(float x, float y) {
+        if (searchOverlay.getVisibility() == View.VISIBLE) return false;
+        if (!liveHomeIdle() && !isDrawerOpen()) return false;
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        if (y < dp(28) || y > dm.heightPixels - dp(24)) return false;
+        float frac = 0.12f;
+        String w = prefs.getString("edge_w", "12");
+        if ("8".equals(w)) frac = 0.08f;
+        else if ("18".equals(w)) frac = 0.18f;
+        float strip = dm.widthPixels * frac;
+        if (x <= strip) return prefs.getBoolean("edge_left", true);
+        if (x >= dm.widthPixels - strip) return prefs.getBoolean("edge_right", true);
+        return false;
+    }
+
+    /** Tap on the strip still works normally; sliding on it hands the touch to the alphabet bar. */
+    private boolean edgeHandle(MotionEvent e) {
+        int a = e.getActionMasked();
+        if (edgeActive) {
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) edgeActive = false;
+            alphabetBar.dispatchTouchEvent(e);
+            return true;
+        }
+        if (a == MotionEvent.ACTION_DOWN) {
+            edgeCand = edgeEligible(e.getRawX(), e.getRawY());
+            edgeDownX = e.getRawX();
+            edgeDownY = e.getRawY();
+            return false;
+        }
+        if (!edgeCand) return false;
+        if (a == MotionEvent.ACTION_MOVE
+                && Math.hypot(e.getRawX() - edgeDownX, e.getRawY() - edgeDownY) > dp(10)) {
+            edgeCand = false;
+            edgeActive = true;
+            MotionEvent c = MotionEvent.obtain(e);
+            c.setAction(MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(c);
+            c.recycle();
+            MotionEvent d = MotionEvent.obtain(e);
+            d.setAction(MotionEvent.ACTION_DOWN);
+            alphabetBar.dispatchTouchEvent(d);
+            d.recycle();
+            alphabetBar.dispatchTouchEvent(e);
+            return true;
+        }
+        if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL
+                || a == MotionEvent.ACTION_POINTER_DOWN) edgeCand = false;
+        return false;
+    }
+
     private long qlDownT = 0L;
     private long qlLastT = 0L;
     private float qlDownY = 0f;
