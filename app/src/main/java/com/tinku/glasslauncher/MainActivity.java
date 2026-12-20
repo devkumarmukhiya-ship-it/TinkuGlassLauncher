@@ -354,6 +354,7 @@ public class MainActivity extends Activity {
         checkLockDue();
         super.onResume();
         tinkuResumed = true;
+        scheduleIdleLock();
         if (musicStrip != null) musicStrip.start();
         tinkuApplyListen();
         refreshWeather(false);
@@ -1531,7 +1532,11 @@ public class MainActivity extends Activity {
         public void run() {
             if (lockView == null || !prefs.getBoolean("lockscreen", true)) return;
             if (lockView.getVisibility() == View.VISIBLE) return;
-            if (isDrawerOpen()) return;
+            if (!tinkuResumed) return;
+            if (homeBusyForIdleLock()) {
+                scheduleIdleLock();
+                return;
+            }
             hideOverlay();
             lockView.showLock();
         }
@@ -1543,6 +1548,9 @@ public class MainActivity extends Activity {
                 .putBoolean("lock_date", true).putBoolean("lock_batt", true).putBoolean("lock_sec", true)
                 .putString("lock_delay", "0").putString("lock_idle", "0")
                 .apply();
+        }
+        if (!prefs.getBoolean("v14_idle30", false)) {
+            prefs.edit().putBoolean("v14_idle30", true).putString("lock_idle", "30").apply();
         }
         clockText = new ClockText(this);
         int idx = clockBox.indexOfChild(textClock);
@@ -1571,11 +1579,24 @@ public class MainActivity extends Activity {
 
     // ---------- lock screen timer ----------
     private long lockSecs(String key) {
+        return lockSecs(key, "0");
+    }
+
+    private long lockSecs(String key, String def) {
         try {
-            return Long.parseLong(prefs.getString(key, "0"));
+            return Long.parseLong(prefs.getString(key, def));
         } catch (Exception e) {
             return 0L;
         }
+    }
+
+    /** Settings page / search / app list open = not "home screen idle", so do not lock now. */
+    private boolean homeBusyForIdleLock() {
+        if (isDrawerOpen()) return true;
+        if (searchOverlay.getVisibility() == View.VISIBLE) return true;
+        if (lockDlg != null && lockDlg.isShowing()) return true;
+        for (Dialog d : navDialogs) if (d != null && d.isShowing()) return true;
+        return false;
     }
 
     /** true = abhi lock nagarne (timer pachi herne) */
@@ -1600,8 +1621,8 @@ public class MainActivity extends Activity {
     private void scheduleIdleLock() {
         lockHandler.removeCallbacks(idleLockRun);
         if (lockView == null || !prefs.getBoolean("lockscreen", true)) return;
-        long sec = lockSecs("lock_idle");
-        if (sec > 0L) lockHandler.postDelayed(idleLockRun, sec * 1000L);
+        long sec = lockSecs("lock_idle", "30");
+        if (sec > 0L && tinkuResumed) lockHandler.postDelayed(idleLockRun, sec * 1000L);
     }
 
     @Override
@@ -2284,7 +2305,7 @@ public class MainActivity extends Activity {
                     "After 30 seconds", "After 1 minute",
                     "After 5 minutes", "After 30 minutes", "Never (only at launch)" },
                 () -> {});
-            addPageChoiceRow(box, "Lock after idle on home", "lock_idle", "0",
+            addPageChoiceRow(box, "Lock screen after no touch on home", "lock_idle", "30",
                 new String[] { "0", "5", "10", "30", "60", "120", "300" },
                 new String[] { "Off", "5 seconds", "10 seconds", "30 seconds", "1 minute", "2 minutes", "5 minutes" },
                 () -> scheduleIdleLock());
@@ -5897,6 +5918,8 @@ public class MainActivity extends Activity {
     private boolean edgeActive = false;
     private float edgeDownX;
     private float edgeDownY;
+    private float edgePos = 0f;
+    private float edgeLastY = 0f;
 
     private boolean edgeEligible(float x, float y) {
         if (searchOverlay.getVisibility() == View.VISIBLE) return false;
@@ -5987,12 +6010,22 @@ public class MainActivity extends Activity {
                         float frac = event.getRawY() / (float) getResources().getDisplayMetrics().heightPixels;
                         int k0 = Math.max(0, Math.min(nk - 1, Math.round(frac * (nk - 1))));
                         alphaOrigTop = event.getRawY() - v.getPaddingTop() - (k0 + 0.5f) * dp(ROW_DP);
+                        edgePos = k0;
+                        edgeLastY = event.getRawY();
                     }
                     alphaActive = true;
                 }
                 if (!alphaActive) return true;
                 if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
                     if (keys.isEmpty()) return true;
+                    if (edgeActive && action == MotionEvent.ACTION_MOVE) {
+                        // every finger movement changes the letter straight away, up or down,
+                        // even right after reaching A or Z (no need to go back to the start point)
+                        edgePos += (event.getRawY() - edgeLastY) / dp(ROW_DP);
+                        edgePos = Math.max(0f, Math.min(keys.size() - 1f, edgePos));
+                        edgeLastY = event.getRawY();
+                        alphaOrigTop = event.getRawY() - v.getPaddingTop() - (edgePos + 0.5f) * dp(ROW_DP);
+                    }
                     float y = event.getRawY() - alphaOrigTop - v.getPaddingTop();
                     int index = (int) (y / dp(ROW_DP));
                     if (index < 0) index = 0;
